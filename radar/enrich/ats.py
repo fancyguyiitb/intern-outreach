@@ -10,6 +10,13 @@ log = logging.getLogger("radar.ats")
 INTERN_RE = re.compile(r"\bintern(ship)?s?\b|\bco-?op\b|\bworking student\b|\bwerkstudent\b|\bnew grad\b|\bgraduate\b|\bapprentice", re.I)
 
 
+def _remote(location: str | None, flag) -> str | None:
+    """Boards flag remote roles separately from the location text; fold the flag into the text."""
+    if flag and "remote" not in (location or "").lower():
+        return f"{location} (Remote)" if location else "Remote"
+    return location
+
+
 def _kind(url: str) -> tuple[str, str] | None:
     m = re.search(r"(?:boards|job-boards)\.greenhouse\.io/([\w\-]+)", url)
     if m: return "greenhouse", m.group(1)
@@ -47,15 +54,15 @@ async def jobs_for(f: Fetcher, ats_urls: list[str], slug_guess: str | None = Non
             elif kind == "lever":
                 d = await f.get_json(f"https://api.lever.co/v0/postings/{token}?mode=json", polite=False, robots=False)
                 for j in d or []:
-                    jobs.append({"title": j.get("text"), "url": j.get("hostedUrl"), "location": (j.get("categories") or {}).get("location"), "posted_at": None})
+                    jobs.append({"title": j.get("text"), "url": j.get("hostedUrl"), "location": _remote(( j.get("categories") or {}).get("location"), j.get("workplaceType") == "remote"), "posted_at": None})
             elif kind == "ashby":
                 d = await f.get_json(f"https://api.ashbyhq.com/posting-api/job-board/{token}?includeCompensation=false", polite=False, robots=False)
                 for j in (d or {}).get("jobs", []):
-                    jobs.append({"title": j.get("title"), "url": j.get("jobUrl"), "location": j.get("location"), "posted_at": (j.get("publishedAt") or "")[:10]})
+                    jobs.append({"title": j.get("title"), "url": j.get("jobUrl"), "location": _remote(j.get("location"), j.get("isRemote") or j.get("workplaceType") == "Remote"), "posted_at": (j.get("publishedAt") or "")[:10]})
             elif kind == "workable":
                 d = await f.get_json(f"https://apply.workable.com/api/v1/widget/accounts/{token}", polite=False, robots=False)
                 for j in (d or {}).get("jobs", []):
-                    jobs.append({"title": j.get("title"), "url": j.get("url") or j.get("shortlink"), "location": ", ".join(x for x in (j.get("city"), j.get("country")) if x), "posted_at": (j.get("published_on") or "")[:10]})
+                    jobs.append({"title": j.get("title"), "url": j.get("url") or j.get("shortlink"), "location": _remote(", ".join(x for x in (j.get("city"), j.get("country")) if x), j.get("telecommuting")), "posted_at": (j.get("published_on") or "")[:10]})
             elif kind == "recruitee":
                 d = await f.get_json(f"https://{token}.recruitee.com/api/offers/", polite=False, robots=False)
                 for j in (d or {}).get("offers", []):

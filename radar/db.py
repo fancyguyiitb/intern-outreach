@@ -250,6 +250,8 @@ class DB:
             "INSERT OR IGNORE INTO jobs (company_id, title, url, location, is_intern, posted_at, first_seen) VALUES (?,?,?,?,?,?,?)",
             (cid, j.get("title"), j["url"], j.get("location"), int(bool(j.get("is_intern"))), j.get("posted_at"), now()),
         )
+        if cur.rowcount == 0 and j.get("location"):  # boards edit locations (e.g. a role turns remote)
+            self.conn.execute("UPDATE jobs SET location=? WHERE url=? AND COALESCE(location,'') != ?", (j["location"], j["url"], j["location"]))
         self.conn.commit()
         return cur.rowcount > 0
 

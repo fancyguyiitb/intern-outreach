@@ -6,7 +6,10 @@ import csv
 import json
 import re
 import sys
-from datetime import date
+import time
+from datetime import date, datetime, timedelta, timezone
+
+from radar.roles import degree_gated, is_internship
 
 from . import config, llm, profile
 from .brain import Brain, SkipApplication, ask_user, canon_for
@@ -46,7 +49,17 @@ def ensure_profile(store: Store) -> dict:
 
 
 # ---------------------------------------------------------------------------- queue
-def load_queue(a, store: Store) -> list[dict]:
+def remote_rank(row: dict, home: str) -> int:
+    """0 remote and open to you, 1 remote with no stated limit, 2 remote for another country, 3 on-site."""
+    rem = (row.get("Remote") or "").lower()
+    if not rem:
+        return 3
+    if "anywhere" in rem or (home and home.lower() in rem):
+        return 0
+    return 1 if rem == "remote" else 2
+
+
+def load_queue(a, store: Store, prof: dict | None = None) -> list[dict]:
     if a.url:
         return [{"Apply_Link": a.url, "Company": a.company or "", "Role": "", "Location": "", "Region": ""}]
     if not SHEET.exists():
@@ -54,21 +67,38 @@ def load_queue(a, store: Store) -> list[dict]:
     with SHEET.open(encoding="utf-8-sig", newline="") as fh:
         rows = list(csv.DictReader(fh))
     regions = {r.strip().upper() for r in a.region.split(",")} if a.region else None
+    answers_changed = store.answers_changed_at()
+    day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = []
     for r in rows:
-        link = r.get("Apply_Link") or ""
+        link, role = r.get("Apply_Link") or "", r.get("Role") or ""
         if r.get("Type") != "Posting" or (r.get("Status") or "").strip():
             continue
         if not any(d in link for d in config.SUPPORTED_ATS):
+            continue
+        # the sheet holds tech roles only; here also drop full-time new-grad jobs and PhD/MBA-only roles
+        if not is_internship(role) or degree_gated(role):
+            continue
+        if a.remote and not r.get("Remote"):
             continue
         if regions and (r.get("Region") or "").upper() not in regions:
             continue
         if a.company and a.company.lower() not in (r.get("Company") or "").lower():
             continue
         prev = store.application(link)
-        if prev and prev["status"] in ("applied", "closed", "skipped"):
+        st = prev["status"] if prev else ""
+        if st in ("applied", "closed", "skipped", "unconfirmed"):
             continue
+        if a.pending and st != "needs_input":
+            continue
+        if a.watch and st == "needs_input" and not answers_changed > (prev["attempted_at"] or ""):
+            continue  # still waiting on you: retried once you answer something new
+        if a.watch and st == "failed" and (prev["attempted_at"] or "") > day_ago:
+            continue  # failed in the last 24h: do not hammer it
         out.append(r)
+    home = (prof or {}).get("country", "")
+    out.sort(key=lambda r: r.get("First_Seen") or "", reverse=True)  # newest first...
+    out.sort(key=lambda r: remote_rank(r, home))                     # ...within remote-first groups
     return out[: a.limit] if a.limit else out
 
 
@@ -80,6 +110,31 @@ def update_sheet():
         write_internships(DB())
     except Exception as e:
         _out(f"  (sheet not updated: {e})")
+
+
+# ---------------------------------------------------------------------------- unattended helpers
+def alert(msg: str):
+    """Beep and print a line that stands out in a scrolling log."""
+    _out(f"\a\n   >>> {msg}\n   >>> answer later with:  python -m applier apply --pending\n")
+
+
+def wait_for_captcha(br, job: dict, seconds: int = 180) -> str:
+    """Give the user a few minutes to solve a CAPTCHA in the window. Never solved automatically.
+    Returns 'applied' (the form went through), 'solved' (challenge gone, submit again) or 'timeout'."""
+    from .browser import SUCCESS_RE
+    _out(f"\a\n   >>> CAPTCHA on {job.get('Company')}: solve it in the browser window within {seconds // 60} min\n")
+    gone = 0
+    for _ in range(seconds // 2):
+        br.page.wait_for_timeout(2000)
+        try:
+            if SUCCESS_RE.search(br.page.inner_text("body")[:20000]):
+                return "applied"
+        except Exception:
+            pass
+        gone = gone + 1 if not br.captcha_present() else 0
+        if gone >= 2:
+            return "solved"
+    return "timeout"
 
 
 # ---------------------------------------------------------------------------- apply one
@@ -126,8 +181,17 @@ def apply_one(br, brain: Brain, store: Store, job: dict, a) -> tuple[str, str, d
     if a.dry_run:
         return "dry_run", f"filled {len(answers)} fields; missing {len(missing)}", answers
 
+    unattended = a.watch
+    if missing and unattended:
+        # do not block the loop: park it, tell the user, retry once they have answered
+        alert(f"needs your input ({job.get('Company')}): " + "; ".join(m[:60] for m in missing))
+        return "needs_input", "; ".join(m[:70] for m in missing)[:400], answers
+    if unattended and br.captcha_present():
+        if wait_for_captcha(br, job) != "solved":
+            return "needs_input", "CAPTCHA was not solved in time", answers
+
     # review / auto-submit
-    needs_human = bool(missing) or br.captcha_present() or not a.auto
+    needs_human = bool(missing) or (br.captcha_present() and not unattended) or not a.auto
     if needs_human:
         before = _snapshot(final)
         _out("\n   Review the form in the browser. Edit anything there; I will learn from your changes.")
@@ -152,8 +216,24 @@ def apply_one(br, brain: Brain, store: Store, job: dict, a) -> tuple[str, str, d
             br.screenshot(f"{slug}-submitted")
             return "applied", detail, answers
         if status == "captcha":
+            if unattended:
+                got = wait_for_captcha(br, job)
+                if got == "applied":
+                    br.screenshot(f"{slug}-submitted")
+                    return "applied", "submitted after CAPTCHA", answers
+                if got != "solved":
+                    return "needs_input", "CAPTCHA was not solved in time", answers
+                continue
             input("   Solve the CAPTCHA in the browser, then press Enter > ")
             continue
+        if status == "invalid" and unattended:
+            br.screenshot(f"{slug}-rejected")
+            alert(f"form rejected some answers ({job.get('Company')}): {detail}")
+            return "needs_input", f"form rejected: {detail}", answers
+        if status == "unknown" and unattended:
+            # never click submit twice blind: it may have gone through. Marked so it is not re-sent.
+            br.screenshot(f"{slug}-unconfirmed")
+            return "unconfirmed", f"{detail}; see data/applications/{slug}-unconfirmed.png", answers
         if status == "invalid":
             _out(f"   form reported problems: {detail}")
             cmd = input("   Fix them in the browser, then [Enter] to submit again, or s to skip > ").strip().lower()
@@ -171,39 +251,75 @@ def apply_one(br, brain: Brain, store: Store, job: dict, a) -> tuple[str, str, d
 
 # ---------------------------------------------------------------------------- commands
 def cmd_apply(a):
+    if a.watch:
+        a.auto = True
+        if a.url:
+            sys.exit("--watch works through the sheet; drop --url")
+        if a.dry_run:
+            sys.exit("--watch submits for real; use --dry-run without --watch")
     store = Store()
     prof = ensure_profile(store)
     if not llm.available():
-        _out("Note: OPENAI_API_KEY is not set, so essays and open questions will be asked in the terminal.")
-    queue = load_queue(a, store)
-    if not queue:
-        _out("Nothing to apply to (all postings have a Status, or none match the filters).")
-        return
-    _out(f"{len(queue)} postings queued. Mode: {'auto-submit' if a.auto else 'review before submit'}{' (dry run)' if a.dry_run else ''}.")
+        _out("Note: OPENAI_API_KEY is not set, so essays and open questions cannot be written for you"
+             + (" and those postings will wait for you (--pending)." if a.watch else "; they will be asked in the terminal."))
     from .browser import Browser
-    br = Browser(headless=a.headless)
-    brain = Brain(store, prof, profile.resume_text(), interactive=not a.no_ask)
+    brain = Brain(store, prof, profile.resume_text(), interactive=not (a.no_ask or a.watch))
+    br = None
     tally: dict[str, int] = {}
     try:
-        for n, job in enumerate(queue, 1):
-            _out(f"\n[{n}/{len(queue)}] {job.get('Company')} - {job.get('Role')}\n   {job['Apply_Link']}")
-            try:
-                status, detail, answers = apply_one(br, brain, store, job, a)
-            except SkipApplication:
-                status, detail, answers = "skipped", "skipped by user", {}
-            except KeyboardInterrupt:
-                _out("\nStopping.")
+        while True:
+            if a.watch:
+                update_sheet()  # pull in whatever the crawler found since the last round
+            queue = load_queue(a, store, prof)
+            if a.watch and store.submitted_today() >= config.DAILY_CAP:
+                queue = []
+                _out(f"\nDaily cap reached ({config.DAILY_CAP} submissions, APPLY_DAILY_CAP). Resuming tomorrow.")
+            if queue:
+                n_remote = sum(1 for j in queue if j.get("Remote"))
+                mode = "watch (auto-submit, never blocks)" if a.watch else ("auto-submit" if a.auto else "review before submit")
+                _out(f"\n{len(queue)} postings queued ({n_remote} remote, remote first). Mode: {mode}{' (dry run)' if a.dry_run else ''}.")
+            elif not a.watch:
+                _out("Nothing to apply to (all postings have a Status, or none match the filters).")
+                return
+            for n, job in enumerate(queue, 1):
+                if a.watch and store.submitted_today() >= config.DAILY_CAP:
+                    break
+                tag = f" [{job['Remote']}]" if job.get("Remote") else ""
+                _out(f"\n[{n}/{len(queue)}] {job.get('Company')} - {job.get('Role')}{tag}\n   {job['Apply_Link']}")
+                if br is None:
+                    br = Browser(headless=a.headless)
+                try:
+                    status, detail, answers = apply_one(br, brain, store, job, a)
+                except SkipApplication:
+                    status, detail, answers = "skipped", "skipped by user", {}
+                except Exception as e:
+                    status, detail, answers = "failed", f"{type(e).__name__}: {str(e).splitlines()[0][:200]}", {}
+                    if re.search(r"closed|crash|disconnected", str(e), re.I):  # window closed: start a fresh one
+                        try:
+                            br.close()
+                        except Exception:
+                            pass
+                        br = None
+                _out(f"   => {status}: {detail}")
+                tally[status] = tally.get(status, 0) + 1
+                if status != "dry_run":
+                    store.log_application(job["Apply_Link"], job.get("Company", ""), job.get("Role", ""), status, detail, answers)
+                    update_sheet()
+                if a.watch and status in ("applied", "unconfirmed"):
+                    time.sleep(config.GAP_SEC)  # pace submissions
+            if not a.watch:
                 break
-            except Exception as e:
-                status, detail, answers = "failed", f"{type(e).__name__}: {str(e).splitlines()[0][:200]}", {}
-            _out(f"   => {status}: {detail}")
-            tally[status] = tally.get(status, 0) + 1
-            if status != "dry_run":
-                store.log_application(job["Apply_Link"], job.get("Company", ""), job.get("Role", ""), status, detail, answers)
-                update_sheet()
+            _out(f"\n{time.strftime('%H:%M')} so far: {tally}. Checking for new postings in {config.WATCH_MIN} min (Ctrl+C to stop).")
+            time.sleep(config.WATCH_MIN * 60)
+    except KeyboardInterrupt:
+        _out("\nStopping.")
     finally:
-        br.close()
+        if br:
+            br.close()
     _out(f"\nDone: {tally}")
+    waiting = store.conn.execute("SELECT COUNT(*) FROM applications WHERE status='needs_input'").fetchone()[0]
+    if waiting:
+        _out(f"{waiting} application(s) wait for your input: python -m applier apply --pending")
 
 
 def cmd_answers(a):
@@ -252,6 +368,10 @@ def main(argv=None):
     p.add_argument("--dry-run", action="store_true", help="fill forms but never submit")
     p.add_argument("--no-ask", action="store_true", help="never prompt; leave unknown fields empty (use with --dry-run)")
     p.add_argument("--headless", action="store_true", help="hide the browser (testing only)")
+    p.add_argument("--watch", action="store_true",
+                   help="run forever: auto-submit, re-read the sheet every APPLY_WATCH_MIN, park anything that needs you")
+    p.add_argument("--remote", action="store_true", help="only remote postings")
+    p.add_argument("--pending", action="store_true", help="only the postings parked because they need your input")
     p.set_defaults(fn=cmd_apply)
 
     p = sub.add_parser("answers", help="list, set or forget learned answers")

@@ -30,6 +30,10 @@ class Settings:
     parse_processes: int = _int("PARSE_PROCESSES", 0)  # 0 = CPU cores - 2
     crawl_discover_every: int = _int("CRAWL_DISCOVER_EVERY_MIN", 60) * 60
     crawl_export_every: int = _int("CRAWL_EXPORT_EVERY_MIN", 15) * 60
+    # remote internships (sources/remote.py)
+    remote_home: str = os.getenv("REMOTE_HOME_COUNTRY", "India")
+    himalayas_pages: int = _int("HIMALAYAS_PAGES", 10)
+    remote_refresh_hours: int = _int("REMOTE_REFRESH_HOURS", 6)
     regions: set[str] = field(
         default_factory=lambda: {r.strip().upper() for r in os.getenv("REGIONS", "US,EU,UK,REMOTE").split(",") if r.strip()}
     )

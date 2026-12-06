@@ -14,7 +14,7 @@ from .db import DB
 from .http import Fetcher
 from . import pipeline
 
-ALL_SOURCES = {"yc", "hn", "launchhn", "news", "portfolio", "sec"}
+ALL_SOURCES = {"yc", "hn", "launchhn", "news", "portfolio", "sec", "remote"}
 
 
 def _setup_logging(verbose: bool):

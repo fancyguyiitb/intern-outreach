@@ -16,6 +16,8 @@ from pathlib import Path
 
 from .config import ROOT
 from .db import DB
+from .roles import is_tech, remote_scope
+from .sources.remote import UNPAID
 from .util import GENERIC_TOKENS
 
 log = logging.getLogger("radar.sheets")
@@ -27,7 +29,7 @@ MAIN_EMAILER_SHEET = SHEETS / "Company_DB.csv"
 
 CONTACT_COLS = ["Name", "Company", "Email", "Status"]
 INTERN_COLS = [
-    "Status", "Notes", "Type", "Company", "Role", "Location", "Region", "Apply_Link", "Careers_Page", "Website",
+    "Status", "Notes", "Type", "Company", "Role", "Location", "Region", "Remote", "Apply_Link", "Careers_Page", "Website",
     "Source_Link", "Funding", "Team_Size", "About", "Contact_Name", "Contact_Title", "Contact_Email",
     "Contact_Confidence", "Contact_LinkedIn", "Hiring_Email", "Posted", "First_Seen", "Last_Seen",
 ]
@@ -260,18 +262,27 @@ def write_internships(db: DB) -> tuple[Path, int, int]:
             order.append(k)
             added += 1
 
-    companies = {c["id"]: c for c in db.conn.execute("SELECT * FROM companies WHERE COALESCE(status,'') != 'too_big'")}
-    posted_cos = set()
+    companies = {c["id"]: c for c in db.conn.execute("SELECT * FROM companies")}
+    posted_cos, live = set(), set()
     for j in db.conn.execute("SELECT * FROM jobs WHERE is_intern=1 ORDER BY first_seen"):
         c = companies.get(j["company_id"])
         if not c:
             continue
+        title = j["title"] or ""
+        # tech roles only; Simplify's list is tech-only already, so its terse titles ("Speech Intern") count
+        if not (is_tech(title) or c["source"] == "simplify") or UNPAID.search(title):
+            continue
+        remote = remote_scope(j["location"], title)
+        if c["status"] == "too_big" and not remote:
+            continue  # big companies stay out, except for remote internships, which are rare enough to keep
         posted_cos.add(c["id"])
+        live.add("post:" + j["url"])
         fresh = _company_fields(db, c, today)
-        fresh.update({"Type": "Posting", "Role": j["title"] or "", "Location": j["location"] or "", "Apply_Link": j["url"], "Posted": j["posted_at"] or ""})
+        fresh.update({"Type": "Posting", "Role": title, "Location": j["location"] or "", "Remote": remote,
+                      "Apply_Link": j["url"], "Posted": j["posted_at"] or ""})
         upsert("post:" + j["url"], fresh)
     for c in companies.values():
-        if not c["has_internship"] or c["id"] in posted_cos:
+        if not c["has_internship"] or c["id"] in posted_cos or c["status"] == "too_big" or c["source"] in ("simplify", "himalayas"):
             continue
         fresh = _company_fields(db, c, today)
         hn_post = c["article_url"] if c["source"] == "hn_hiring" else ""
@@ -279,6 +290,8 @@ def write_internships(db: DB) -> tuple[Path, int, int]:
         role = "Internship mentioned in HN hiring post" if c["source"] == "hn_hiring" else "Internship mentioned on company site"
         fresh.update({"Type": "Lead", "Role": role, "Location": c["location"] or "", "Apply_Link": apply, "Posted": c["funding_date"] or ""})
         upsert("lead:" + c["name"].lower(), fresh)
+    # drop postings that no longer qualify (non-tech, unpaid) unless you already wrote something on them
+    order = [k for k in order if not k.startswith("post:") or k in live or keyed[k]["Status"] or keyed[k]["Notes"]]
     rows = [keyed[k] for k in order]
     # statuses written by the applier live in the DB, so a concurrent crawler export never loses them
     has_apps = db.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='applications'").fetchone()
@@ -288,11 +301,12 @@ def write_internships(db: DB) -> tuple[Path, int, int]:
             app = apps.get(r["Apply_Link"])
             if not app:
                 continue
-            if not r["Status"] and app["status"] in ("applied", "closed", "skipped"):
+            if not r["Status"] and app["status"] in ("applied", "closed", "skipped", "unconfirmed"):
                 when = (app["submitted_at"] or app["attempted_at"] or "")[:10]
                 r["Status"] = f"{app['status']} {when}".strip()
-            elif app["status"] == "failed" and not r["Notes"]:
-                # failures stay retryable: Status stays empty, the reason goes to Notes
-                r["Notes"] = ("applier failed: " + (app["detail"] or ""))[:150]
+            elif app["status"] in ("failed", "needs_input") and (not r["Notes"] or r["Notes"].startswith(("applier", "needs your input"))):
+                # these stay retryable: Status stays empty, the reason goes to Notes
+                head = "needs your input: " if app["status"] == "needs_input" else "applier failed: "
+                r["Notes"] = (head + (app["detail"] or ""))[:200]
     path = _write(INTERNS, INTERN_COLS, rows)
     return path, len(rows), added

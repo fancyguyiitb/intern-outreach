@@ -32,4 +32,8 @@ ARTIFACTS = ROOT / "data" / "applications"   # screenshots + generated cover let
 
 AUTO_SUBMIT = _bool("APPLY_AUTO_SUBMIT", False)
 SLOW_MO_MS = int(os.getenv("APPLY_SLOW_MO_MS", "60"))
+# watch mode (apply --watch): pace and volume
+DAILY_CAP = int(os.getenv("APPLY_DAILY_CAP", "40"))        # submissions per day, then it waits for tomorrow
+GAP_SEC = int(os.getenv("APPLY_GAP_SEC", "45"))            # pause between submissions
+WATCH_MIN = int(os.getenv("APPLY_WATCH_MIN", "20"))        # how often to look for new postings
 SUPPORTED_ATS = ("ashbyhq.com", "greenhouse.io", "lever.co", "workable.com")

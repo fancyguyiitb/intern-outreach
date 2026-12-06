@@ -13,7 +13,7 @@ from .enrich import website
 from .enrich.github import GitHub
 from .http import Fetcher
 from .resolve import resolve_domain
-from .sources import hn, launchhn, news, portfolio, sec, yc
+from .sources import hn, launchhn, news, portfolio, remote, sec, yc
 from .util import classify_email, detect_region, domain_of, is_media_domain
 
 log = logging.getLogger("radar.pipeline")
@@ -30,6 +30,8 @@ def _save(db: DB, c: dict) -> bool:
         db.upsert_email(cid, e, classify_email(e), "found", c["source"])
     for p in c.get("people") or []:
         db.upsert_person(cid, {**p, "source_url": c.get("article_url")})
+    for j in c.get("jobs") or []:  # sources that list postings directly (remote boards)
+        db.upsert_job(cid, j)
     if c.get("has_internship"):
         db.conn.execute("UPDATE companies SET has_internship=1 WHERE id=?", (cid,))
         db.conn.commit()
@@ -42,6 +44,7 @@ async def discover(db: DB, f: Fetcher, sources: set[str]) -> dict:
     makers = {
         "yc": lambda: yc.discover(f), "hn": lambda: hn.discover(f), "news": lambda: news.discover(f),
         "sec": lambda: sec.discover(f), "launchhn": lambda: launchhn.discover(f), "portfolio": lambda: portfolio.discover(f, db),
+        "remote": lambda: remote.discover(f),
     }
     stats = {"discovered": 0, "new_companies": 0, "resolved_domains": 0}
     resolve_sem = asyncio.Semaphore(8)

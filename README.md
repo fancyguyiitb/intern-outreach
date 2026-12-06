@@ -26,6 +26,7 @@ data/radar.db          crawl database
 crawl.bat              continuous mode: keeps crawling until Ctrl+C
 run_daily.bat          one batch: radar run + export
 apply.bat              python -m applier apply (arguments pass through)
+autopilot.bat          crawler window + applier in watch mode
 ```
 
 `sheets/`, `data/`, `resume.pdf` and `.env` are git-ignored: they hold personal data.
@@ -105,9 +106,15 @@ python -m radar show <company>    # everything known about one company
 | Investor portfolios (`portfolio`) | starts from 15 seed-stage fund pages (Kima, Antler, Seedcamp, Techstars ...). Every fund a startup's site links to ("backed by") or that appears on another portfolio joins a frontier, so this source keeps growing the longer the crawler runs |
 | Funding news RSS | TechCrunch, Crunchbase News, EU-Startups, Tech.eu, Sifted, Silicon Canals, UKTN and more, paged back 5 pages (`FEED_PAGES`), plus about 60 Google News queries per round, seed / pre-seed / Series A across US and EU cities |
 | SEC EDGAR Form D | US private raises and officer names. Off until `SEC_USER_AGENT` is set |
+| Remote internships (`remote`) | dedicated to remote roles, refreshed every 6 h (`REMOTE_REFRESH_HOURS`): the SimplifyJobs internship list (remote, tech, no US-citizens-only roles) and the Himalayas remote job board API (internships open to anyone or to `REMOTE_HOME_COUNTRY`, default India). Himalayas pages are behind a bot check, so each role is matched to the same role on the company's own Greenhouse / Lever / Ashby board; unmatched ones keep the Himalayas link for applying by hand |
 
 Size guard: a company with more than `MAX_OPEN_JOBS` (60) open roles on its job board is marked
-`too_big` and left out of both sheets.
+`too_big` and left out of both sheets, except for its remote internships.
+
+Tech only: the internship sheet keeps software, ML/AI, data, electrical, embedded, hardware,
+robotics, quant and similar roles, and drops sales, marketing, GTM, finance, ops, legal, design,
+mechanical and lab-science ones (`radar/roles.py`). Rows you already marked are never dropped. The
+`Remote` column says who a remote role is open to: `Remote (anywhere)`, `Remote (India)`, `Remote (US)` ...
 
 Per company it crawls only the company's own site (robots.txt respected, 1 req/s per domain):
 team/about/careers pages, JSON-LD, mailto links, GitHub org public members, ATS job boards. Emails
@@ -141,8 +148,31 @@ CAPTCHAs are never bypassed: it pauses and you solve them in the window. Answers
 always win over AI-written ones, and essays are written fresh for each job. EEO questions (gender,
 race, veteran, disability) use your setup answers, or "decline to self-identify" if you gave none.
 
+### Hands-off
+
+```powershell
+.\autopilot.bat              # crawler in a second window + applier in watch mode here
+.\autopilot.bat --remote     # same, but only remote internships get applied to
+```
+
+Watch mode (`apply --watch`) submits without review and never waits at the terminal:
+
+- order: remote roles open to you (anywhere / your country) first, then other remote, then on-site;
+  newest first within each group. Full-time new-grad roles and PhD/MBA-only roles are skipped
+- every `APPLY_WATCH_MIN` (20) minutes it re-exports the sheet from the DB and picks up new postings
+- at most `APPLY_DAILY_CAP` (40) submissions a day, `APPLY_GAP_SEC` (45) seconds apart
+- a question it cannot answer parks the posting as `needs your input` (sheet Notes) and beeps; run
+  `apply --pending` when convenient, answer once, and every later form reuses it. Parked postings
+  are retried automatically after you answer anything new
+- a CAPTCHA beeps and waits 3 minutes for you to solve it in the window, then parks the posting
+- if the form gives no clear confirmation it is marked `unconfirmed` with a screenshot and never
+  re-sent, so nothing is submitted twice
+
 | Command | What it does |
 |---|---|
+| `apply --watch` | run forever, as above (`--remote` to restrict to remote roles) |
+| `apply --pending` | the parked postings, interactively |
+| `apply --remote` | only remote postings |
 | `apply --dry-run` | fill forms but never submit |
 | `apply --auto` | submit without review when nothing is missing (or `APPLY_AUTO_SUBMIT=true`) |
 | `apply --url <link>` | one posting, not from the sheet |

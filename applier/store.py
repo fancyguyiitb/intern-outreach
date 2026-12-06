@@ -94,6 +94,16 @@ class Store:
         return cur.rowcount
 
     # ---------------- applications
+    def answers_changed_at(self) -> str:
+        """When any learned answer last changed: deferred applications retry after this moves."""
+        return self.conn.execute("SELECT COALESCE(MAX(updated_at), '') FROM answers").fetchone()[0]
+
+    def submitted_today(self) -> int:
+        return self.conn.execute(
+            "SELECT COUNT(*) FROM applications WHERE status IN ('applied','unconfirmed') AND substr(attempted_at,1,10)=?",
+            (now()[:10],),
+        ).fetchone()[0]
+
     def application(self, link: str) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM applications WHERE apply_link=?", (link,)).fetchone()
 
