@@ -1,0 +1,15 @@
+# secrets
+.env
+
+# personal data: contact sheets, crawl database, resume
+sheets/*.csv
+sheets/*.tmp
+data/
+resume.pdf
+*.bak
+
+# generated
+emailer/previews/
+logs/
+__pycache__/
+*.pyc
