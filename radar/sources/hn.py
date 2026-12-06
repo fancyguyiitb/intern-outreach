@@ -12,7 +12,7 @@ from ..http import Fetcher
 from ..util import EMAIL_RE, clean_emails, detect_region, domain_of, is_media_domain, normalize_company_name
 
 log = logging.getLogger("radar.hn")
-SEARCH = "https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&query=hiring&hitsPerPage=6"
+SEARCH = "https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&query=hiring&hitsPerPage=24"
 ITEM = "https://hn.algolia.com/api/v1/items/{id}"
 
 INTERN_RE = re.compile(r"\bintern(ship)?s?\b|\bco-?op\b|\bworking student\b|\bwerkstudent\b|\bnew grad\b", re.I)
@@ -101,7 +101,8 @@ def parse_post(ch: dict) -> dict | None:
     }
 
 
-async def discover(f: Fetcher, months: int = 2) -> list[dict]:
+async def discover(f: Fetcher, months: int | None = None) -> list[dict]:
+    months = months or settings.hn_months
     res = await f.get_json(SEARCH, polite=False, robots=False)
     if not res:
         log.warning("HN search unavailable")

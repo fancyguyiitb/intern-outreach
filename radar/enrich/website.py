@@ -14,7 +14,7 @@ warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
 from ..config import settings
 from ..http import Fetcher
-from ..util import EMAIL_RE, NAME_RE, clean_emails, domain_of
+from ..util import EMAIL_RE, NAME_RE, clean_emails, domain_of, looks_like_fund
 
 log = logging.getLogger("radar.website")
 
@@ -238,7 +238,7 @@ def _jsonld_people(soup: BeautifulSoup, url: str, hint: str | None = None) -> li
                     n = _clean_name(x.get("name", ""))
                     if n:
                         jt = x.get("jobTitle") if isinstance(x.get("jobTitle"), str) else None
-                        ext = bool(jt and EXTERNAL_RE.search(jt) and not re.search(r"(co-?founder|ceo|cto|coo|founding)\s*$", jt.split(",")[0], re.I) and "," in jt)
+                        ext = is_external(jt, hint)
                         out.append({"name": n, "title": jt, "source": "website_mention" if ext else "website_jsonld", "source_url": url, "external": ext,
                                     "linkedin": next((u for u in (x.get("sameAs") or []) if isinstance(u, str) and "linkedin.com/in" in u), None)})
                 for v in x.values():
@@ -306,9 +306,97 @@ def _block_people(soup: BeautifulSoup, url: str, company_hint: str | None = None
     return out
 
 
+def _prio(u: str) -> int:
+    l = u.lower()
+    if re.search(r"team|people|founders|leadership|who-we-are", l): return 0
+    if re.search(r"about|company|our-story", l): return 1
+    if re.search(r"career|job|join|hiring|work-with-us", l): return 2
+    return 3
+
+
+def parse_page(html: str, url: str, base_dom: str, hint: str | None, want_links: bool = False,
+               expect_name: str | None = None) -> dict:
+    """CPU-heavy part of the crawl. Pure function so it can run in a worker process."""
+    out = {"emails": [], "people": [], "github_org": None, "linkedin_company": None, "ats": [], "fund_domains": [],
+           "has_internship": False, "links": [], "name_ok": True}
+    soup = BeautifulSoup(html, "lxml")
+    text = soup.get_text(" ")
+    if expect_name:
+        from ..util import ascii_fold
+        slug = re.sub(r"[^a-z0-9]", "", ascii_fold(expect_name).lower())
+        first = re.sub(r"[^a-z0-9]", "", ascii_fold(expect_name.split()[0]).lower())
+        page = re.sub(r"[^a-z0-9]", "", ascii_fold(text).lower()) + re.sub(r"[^a-z0-9]", "", html.lower())
+        if slug not in page and not (len(first) >= 5 and first in page):
+            out["name_ok"] = False
+            return out
+    emails = EMAIL_RE.findall(html)
+    for a in soup.find_all("a", href=True):
+        href = a["href"]
+        if href.lower().startswith("mailto:"):
+            emails.append(href[7:].split("?")[0])
+        sc = _social(href)
+        if sc:
+            if sc[0] == "github" and not out["github_org"]:
+                out["github_org"] = sc[1]
+            elif sc[0] == "linkedin_company" and not out["linkedin_company"]:
+                out["linkedin_company"] = sc[1]
+        if ATS_RE.search(href):
+            u = _abs(url, href)
+            if u and u not in out["ats"]:
+                out["ats"].append(u)
+        if href.startswith("http"):
+            d = domain_of(href)
+            if d and d != base_dom and looks_like_fund(d) and d not in out["fund_domains"]:
+                out["fund_domains"].append(d)
+        if want_links and (TEAM_LINK_RE.search(href) or TEAM_LINK_RE.search(a.get_text(" ", strip=True) or "")):
+            u = _abs(url, href)
+            if u and (domain_of(u) == base_dom or ATS_RE.search(u)) and not u.lower().endswith((".pdf", ".png", ".jpg")):
+                if u not in out["links"]:
+                    out["links"].append(u)
+    for m in ATS_TOKEN_RE.finditer(html):
+        u = "https://" + m.group(0).replace("boards-api.greenhouse.io/v1/boards/", "boards.greenhouse.io/").replace("embed/job_board?for=", "").replace("api.lever.co/v0/postings/", "jobs.lever.co/").replace("api.ashbyhq.com/posting-api/job-board/", "jobs.ashbyhq.com/")
+        u = u.rstrip(".").split("?")[0]
+        if u not in out["ats"]:
+            out["ats"].append(u)
+    out["emails"] = emails
+    out["people"] = _jsonld_people(soup, url, hint) + _block_people(soup, url, hint)
+    out["has_internship"] = bool(INTERN_RE.search(text))
+    return out
+
+
+_POOL = None
+
+
+def _pool():
+    global _POOL
+    if _POOL is None:
+        import os
+        from concurrent.futures import ProcessPoolExecutor
+        n = settings.parse_processes or max(2, (os.cpu_count() or 4) - 2)
+        _POOL = ProcessPoolExecutor(max_workers=n)
+    return _POOL
+
+
+def shutdown_pool():
+    global _POOL
+    if _POOL is not None:
+        _POOL.shutdown(wait=False, cancel_futures=True)
+        _POOL = None
+
+
+async def _parse(*args) -> dict:
+    import asyncio
+    from concurrent.futures.process import BrokenProcessPool
+    try:
+        return await asyncio.get_running_loop().run_in_executor(_pool(), parse_page, *args)
+    except BrokenProcessPool:
+        return parse_page(*args)
+
+
 async def crawl(f: Fetcher, website: str, expect_name: str | None = None) -> dict:
-    """Return dict(emails, people, github_org, ats, careers_urls, linkedin_company, has_internship, pages)."""
-    res = {"emails": [], "people": [], "github_org": None, "ats": [], "careers_urls": [], "linkedin_company": None, "has_internship": False, "pages": 0, "ok": False}
+    """Return dict(emails, people, github_org, ats, careers_urls, linkedin_company, has_internship, fund_domains, pages)."""
+    res = {"fund_domains": set(), "emails": [], "people": [], "github_org": None, "ats": [], "careers_urls": [],
+           "linkedin_company": None, "has_internship": False, "pages": 0, "ok": False}
     if not website.startswith("http"):
         website = "https://" + website
     base_dom = domain_of(website)
@@ -318,79 +406,34 @@ async def crawl(f: Fetcher, website: str, expect_name: str | None = None) -> dic
         home = await f.get_text("http://" + website[8:])
     if home is None:
         return res
-    soup = BeautifulSoup(home, "lxml")
-    if expect_name:
-        from ..util import ascii_fold
-        slug = re.sub(r"[^a-z0-9]", "", ascii_fold(expect_name).lower())
-        first = re.sub(r"[^a-z0-9]", "", ascii_fold(expect_name.split()[0]).lower())
-        page = re.sub(r"[^a-z0-9]", "", ascii_fold(soup.get_text(" ")).lower()) + re.sub(r"[^a-z0-9]", "", home.lower())
-        if slug not in page and not (len(first) >= 5 and first in page):
-            res["reason"] = "domain_mismatch"
-            return res
-    res["ok"] = True
-    res["pages"] = 1
-    emails, people, to_visit = [], [], []
-    raw_html_blobs = [home]
+    emails, people = [], []
 
-    def harvest(soup: BeautifulSoup, url: str, html: str):
-        nonlocal emails
-        emails.extend(EMAIL_RE.findall(html))
-        for a in soup.find_all("a", href=True):
-            href = a["href"]
-            if href.lower().startswith("mailto:"):
-                emails.append(href[7:].split("?")[0])
-            s = _social(href)
-            if s:
-                if s[0] == "github" and not res["github_org"]:
-                    res["github_org"] = s[1]
-                elif s[0] == "linkedin_company" and not res["linkedin_company"]:
-                    res["linkedin_company"] = s[1]
-            if ATS_RE.search(href):
-                u = _abs(url, href)
-                if u and u not in res["ats"]:
-                    res["ats"].append(u)
-        for m in ATS_TOKEN_RE.finditer(html):
-            u = "https://" + m.group(0).replace("boards-api.greenhouse.io/v1/boards/", "boards.greenhouse.io/").replace("embed/job_board?for=", "").replace("api.lever.co/v0/postings/", "jobs.lever.co/").replace("api.ashbyhq.com/posting-api/job-board/", "jobs.ashbyhq.com/")
-            u = u.rstrip(".").split("?")[0]
+    def merge(r: dict):
+        emails.extend(r["emails"])
+        people.extend(r["people"])
+        res["github_org"] = res["github_org"] or r["github_org"]
+        res["linkedin_company"] = res["linkedin_company"] or r["linkedin_company"]
+        for u in r["ats"]:
             if u not in res["ats"]:
                 res["ats"].append(u)
-        people.extend(_jsonld_people(soup, url, hint))
-        people.extend(_block_people(soup, url, hint))
-        if INTERN_RE.search(soup.get_text(" ")):
-            res["has_internship"] = True
+        res["fund_domains"].update(r["fund_domains"])
+        res["has_internship"] = res["has_internship"] or r["has_internship"]
 
-    harvest(soup, website, home)
-    # pick candidate team/careers links from nav + common paths
-    seen_urls = {website.rstrip("/")}
-    for a in soup.find_all("a", href=True):
-        href = a["href"]
-        if not TEAM_LINK_RE.search(href) and not TEAM_LINK_RE.search(a.get_text(" ", strip=True) or ""):
-            continue
-        u = _abs(website, href)
-        if not u:
-            continue
-        if domain_of(u) != base_dom and not ATS_RE.search(u):
-            continue
-        if u.rstrip("/") in seen_urls or any(u.lower().endswith(x) for x in (".pdf", ".png", ".jpg")):
-            continue
-        seen_urls.add(u.rstrip("/"))
-        to_visit.append(u)
-    for p in TEAM_PATHS:
-        u = website.rstrip("/") + p
-        if u not in seen_urls:
-            seen_urls.add(u)
+    r = await _parse(home, website, base_dom, hint, True, expect_name)
+    if not r["name_ok"]:
+        res["reason"] = "domain_mismatch"
+        return res
+    res["ok"] = True
+    res["pages"] = 1
+    merge(r)
+    seen = {website.rstrip("/")}
+    to_visit = []
+    for u in r["links"] + [website.rstrip("/") + p for p in TEAM_PATHS]:
+        if u.rstrip("/") not in seen:
+            seen.add(u.rstrip("/"))
             to_visit.append(u)
-    # priority: team/about first, then careers, then contact
-    def prio(u: str):
-        l = u.lower()
-        if re.search(r"team|people|founders|leadership|who-we-are", l): return 0
-        if re.search(r"about|company|our-story", l): return 1
-        if re.search(r"career|job|join|hiring|work-with-us", l): return 2
-        return 3
-    to_visit.sort(key=prio)
+    to_visit.sort(key=_prio)
     budget = settings.max_pages_per_site - 1
-    # only hit guessed paths if nav didn't give us real ones of the same kind
-    nav_kinds = {prio(u) for u in to_visit[:budget]}
     visited = 0
     for u in to_visit:
         if visited >= budget:
@@ -399,18 +442,11 @@ async def crawl(f: Fetcher, website: str, expect_name: str | None = None) -> dic
         if not html:
             continue
         visited += 1
-        s = BeautifulSoup(html, "lxml")
-        harvest(s, u, html)
+        merge(await _parse(html, u, base_dom, hint, False, None))
         if re.search(r"career|job|join|hiring", u, re.I):
             res["careers_urls"].append(u)
-            for a in s.find_all("a", href=True):
-                if ATS_RE.search(a["href"]):
-                    au = _abs(u, a["href"])
-                    if au and au not in res["ats"]:
-                        res["ats"].append(au)
     res["pages"] += visited
     res["emails"] = clean_emails(emails)
-    # dedupe people by name
     dd = {}
     for p in people:
         k = p["name"].lower()

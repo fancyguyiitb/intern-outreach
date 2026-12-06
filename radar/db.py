@@ -83,6 +83,17 @@ CREATE TABLE IF NOT EXISTS jobs (
     first_seen TEXT
 );
 
+CREATE TABLE IF NOT EXISTS frontier (
+    id INTEGER PRIMARY KEY,
+    url TEXT UNIQUE,
+    kind TEXT,              -- portfolio | fund_home
+    found_from TEXT,
+    added_at TEXT,
+    last_crawled TEXT,
+    companies_found INTEGER DEFAULT 0,
+    status TEXT
+);
+
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
     started_at TEXT,
@@ -242,6 +253,33 @@ class DB:
         self.conn.commit()
         return cur.rowcount > 0
 
+    # ---------- frontier (investor portfolio pages to crawl) ----------
+    def seed_frontier(self, urls: list[str], kind: str):
+        for u in urls:
+            self.conn.execute("INSERT OR IGNORE INTO frontier (url, kind, found_from, added_at) VALUES (?,?,?,?)", (u, kind, "seed", now()))
+        self.conn.commit()
+
+    def add_frontier(self, url: str, kind: str, found_from: str) -> int:
+        dom = url.split("//", 1)[-1].split("/", 1)[0].removeprefix("www.")
+        if self.conn.execute("SELECT 1 FROM frontier WHERE url LIKE ? OR url LIKE ?", (f"%//{dom}%", f"%//www.{dom}%")).fetchone():
+            return 0
+        cur = self.conn.execute("INSERT OR IGNORE INTO frontier (url, kind, found_from, added_at) VALUES (?,?,?,?)", (url, kind, found_from, now()))
+        self.conn.commit()
+        return cur.rowcount
+
+    def frontier_due(self, limit: int, recrawl_days: int = 7):
+        return self.conn.execute(
+            """SELECT * FROM frontier WHERE last_crawled IS NULL
+               OR (status='ok' AND last_crawled < datetime('now', ?))
+               OR (status!='ok' AND last_crawled < datetime('now', '-60 days'))
+               ORDER BY last_crawled IS NOT NULL, kind='portfolio' DESC, id LIMIT ?""",
+            (f"-{recrawl_days} days", limit),
+        ).fetchall()
+
+    def mark_frontier(self, url: str, found: int, status: str):
+        self.conn.execute("UPDATE frontier SET last_crawled=?, companies_found=?, status=? WHERE url=?", (now(), found, status, url))
+        self.conn.commit()
+
     # ---------- runs ----------
     def start_run(self) -> int:
         cur = self.conn.execute("INSERT INTO runs (started_at) VALUES (?)", (now(),))
@@ -266,5 +304,8 @@ class DB:
             "emails_guess": q("SELECT COUNT(*) FROM emails WHERE confidence='guess'"),
             "emails_personal_found": q("SELECT COUNT(*) FROM emails WHERE confidence='found' AND kind='personal'"),
             "jobs": q("SELECT COUNT(*) FROM jobs"),
+            "funds_in_frontier": q("SELECT COUNT(*) FROM frontier"),
+            "funds_crawled": q("SELECT COUNT(*) FROM frontier WHERE last_crawled IS NOT NULL"),
+            "companies_too_big": q("SELECT COUNT(*) FROM companies WHERE status='too_big'"),
             "intern_jobs": q("SELECT COUNT(*) FROM jobs WHERE is_intern=1"),
         }

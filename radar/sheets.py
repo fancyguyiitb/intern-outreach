@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .config import ROOT
 from .db import DB
+from .util import GENERIC_TOKENS
 
 log = logging.getLogger("radar.sheets")
 
@@ -59,9 +60,23 @@ def _same_org(email_domain: str, company_domain: str | None) -> bool:
     return email_domain.split(".")[0] == company_domain.split(".")[0]
 
 
+NOT_NAMES = {"test", "testbed", "demo", "office", "admin", "dev", "devs", "ops", "it", "biz", "mail", "inbox", "me", "us"}
+
+
 def _first_name_from_local(local: str) -> str:
-    parts = [t for t in re.split(r"[._\-+\d]+", local) if len(t) >= 2]
-    return parts[0].capitalize() if parts else ""
+    """'jennifer.herrmann' -> 'Jennifer', 'pranav' -> 'Pranav'. Returns '' when the local part does not
+    look like a first name ('kkeating', 'testbed'), so the row falls back to 'Team'."""
+    parts = [t for t in re.split(r"[._\-+\d]+", local.lower()) if len(t) >= 2]
+    if not parts:
+        return ""
+    first = parts[0]
+    if first in NOT_NAMES or first in GENERIC_TOKENS:
+        return ""
+    if len(parts) == 1:
+        # a lone token is only trusted when short and not 'initial + surname' (kkeating, jsmith)
+        if len(first) > 9 or not re.search(r"[aeiouy]", first[:3]) or first[0] == first[1]:
+            return ""
+    return first.capitalize()
 
 
 def _read(path: Path) -> tuple[list[dict], list[str]]:
@@ -102,7 +117,7 @@ def contact_candidates(db: DB, min_confidence: str = "pattern", max_personal_per
         """SELECT e.email, e.kind, e.confidence, e.source, c.id cid, c.name company, c.domain, c.has_internship,
                   p.name person, p.title
            FROM emails e JOIN companies c ON c.id=e.company_id LEFT JOIN people p ON p.id=e.person_id
-           WHERE (p.id IS NULL OR p.source != 'website_mention')"""
+           WHERE (p.id IS NULL OR p.source != 'website_mention') AND COALESCE(c.status,'') != 'too_big'"""
     ).fetchall()
     by_co: dict[int, list] = {}
     for r in rows:
@@ -133,7 +148,7 @@ def contact_candidates(db: DB, min_confidence: str = "pattern", max_personal_per
             if r["kind"] == "generic":
                 name = "Team"
             else:
-                name = r["person"] or _first_name_from_local(local)
+                name = r["person"] or _first_name_from_local(local) or "Team"
             out.append({
                 "Name": name, "Company": r["company"], "Email": r["email"].lower(), "Status": "null",
                 "_prio": (-(r["has_internship"] or 0), -CONF_RANK[r["confidence"]], r["kind"] != "personal", r["company"].lower()),
@@ -245,7 +260,7 @@ def write_internships(db: DB) -> tuple[Path, int, int]:
             order.append(k)
             added += 1
 
-    companies = {c["id"]: c for c in db.conn.execute("SELECT * FROM companies")}
+    companies = {c["id"]: c for c in db.conn.execute("SELECT * FROM companies WHERE COALESCE(status,'') != 'too_big'")}
     posted_cos = set()
     for j in db.conn.execute("SELECT * FROM jobs WHERE is_intern=1 ORDER BY first_seen"):
         c = companies.get(j["company_id"])

@@ -28,7 +28,8 @@ def batch_date(batch: str) -> datetime | None:
     return datetime(year, SEASON_MONTH[season], 1)
 
 
-async def discover(f: Fetcher, batches_back: int = 6) -> list[dict]:
+async def discover(f: Fetcher, batches_back: int | None = None) -> list[dict]:
+    batches_back = batches_back or settings.yc_batches
     data = await f.get_json(URL, polite=False, robots=False, max_bytes=50_000_000)
     if not data:
         log.warning("YC feed unavailable")

@@ -20,7 +20,8 @@ sheets/                Company_DB.csv           your original contact list (emai
                        Startup_Contacts.csv     contacts found by radar, same 4-column format
                        Intern_Applications.csv  internship postings and leads with links
 data/radar.db          crawl database
-run_daily.bat          radar run + export
+crawl.bat              continuous mode: keeps crawling until Ctrl+C
+run_daily.bat          one batch: radar run + export
 ```
 
 `sheets/`, `data/`, `resume.pdf` and `.env` are git-ignored: they hold personal data.
@@ -32,10 +33,26 @@ pip install -r requirements.txt
 copy .env.example .env      # fill in Gmail address + app password, resume link
 ```
 
-## Daily loop
+## Crawling
+
+Two ways to run the crawler. Both fill the same DB and the same two sheets.
 
 ```powershell
-run_daily.bat                                   # or: python -m radar run ; python -m radar export
+.\crawl.bat                  # continuous: runs until Ctrl+C (or: python -m radar crawl)
+.\crawl.bat --hours 3        # stop by itself after 3 hours
+.\run_daily.bat              # one batch of up to 400 companies, then exit
+```
+
+Continuous mode runs three things at once:
+- **Discovery** re-pulls every source each hour (`CRAWL_DISCOVER_EVERY_MIN`) and saves each source's companies as soon as it finishes.
+- **128 enrichment workers** (`WORKERS`) crawl company sites from a queue: new companies first, then any not crawled for 14 days. HTML parsing runs in a pool of processes (one per CPU core minus two), so it never bottlenecks the network workers.
+- **Export** merges new rows into both sheets every 15 minutes (`CRAWL_EXPORT_EVERY_MIN`) and again when you stop.
+
+A progress line prints every minute. When everything known is fresh it idles until the next discovery round.
+
+## Emailing
+
+```powershell
 python emailer\email_sender.py --startups       # email the radar contacts
 python emailer\email_sender.py                  # email your original Company_DB.csv
 python emailer\email_sender.py --csv path.csv   # any other sheet
@@ -65,7 +82,8 @@ export writes `*_new.csv` instead.
 ## Radar commands
 
 ```powershell
-python -m radar run [--sources yc,hn,news,sec] [--limit N] [--workers N]
+python -m radar crawl [--hours N] [--workers N] [--sources ...] [--stale-days N]
+python -m radar run [--sources yc,hn,launchhn,news,portfolio,sec] [--limit N] [--workers N]
 python -m radar discover          # only pull new companies
 python -m radar enrich --limit N  # only crawl sites
 python -m radar export [--min-confidence found|pattern|guess]
@@ -77,10 +95,15 @@ python -m radar show <company>    # everything known about one company
 
 | Source | Gives |
 |---|---|
-| Y Combinator public API (yc-oss mirror) | last 6 batches with team size, site, location |
-| Hacker News "Who is hiring?" | current and last month, often with direct emails and intern mentions |
-| Funding RSS: TechCrunch, Crunchbase News, EU-Startups, Tech.eu, Sifted, Silicon Canals, UKTN, Google News | "X raises $Y seed / Series A" |
+| Y Combinator public API (yc-oss mirror) | last 10 batches (`YC_BATCHES`) with team size, site, location |
+| Hacker News "Who is hiring?" | last 6 months (`HN_MONTHS`), often with direct emails and intern mentions |
+| Launch HN | YC companies announcing themselves on HN in the last year |
+| Investor portfolios (`portfolio`) | starts from 15 seed-stage fund pages (Kima, Antler, Seedcamp, Techstars ...). Every fund a startup's site links to ("backed by") or that appears on another portfolio joins a frontier, so this source keeps growing the longer the crawler runs |
+| Funding news RSS | TechCrunch, Crunchbase News, EU-Startups, Tech.eu, Sifted, Silicon Canals, UKTN and more, paged back 5 pages (`FEED_PAGES`), plus about 60 Google News queries per round, seed / pre-seed / Series A across US and EU cities |
 | SEC EDGAR Form D | US private raises and officer names. Off until `SEC_USER_AGENT` is set |
+
+Size guard: a company with more than `MAX_OPEN_JOBS` (60) open roles on its job board is marked
+`too_big` and left out of both sheets.
 
 Per company it crawls only the company's own site (robots.txt respected, 1 req/s per domain):
 team/about/careers pages, JSON-LD, mailto links, GitHub org public members, ATS job boards. Emails

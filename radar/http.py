@@ -16,12 +16,12 @@ log = logging.getLogger("radar.http")
 
 class Fetcher:
     def __init__(self, workers: int | None = None, respect_robots: bool = True):
-        self.sem = asyncio.Semaphore(workers or settings.workers)
+        self.sem = asyncio.Semaphore((workers or settings.workers) * 2)
         self.client = httpx.AsyncClient(
             headers={"User-Agent": settings.user_agent, "Accept-Language": "en"},
             timeout=settings.request_timeout,
             follow_redirects=True,
-            limits=httpx.Limits(max_connections=(workers or settings.workers) * 2),
+            limits=httpx.Limits(max_connections=(workers or settings.workers) * 3, max_keepalive_connections=(workers or settings.workers)),
         )
         self._domain_next: dict[str, float] = {}
         self._domain_locks: dict[str, asyncio.Lock] = {}

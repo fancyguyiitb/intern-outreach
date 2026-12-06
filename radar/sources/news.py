@@ -28,7 +28,34 @@ FEEDS = {
     "https://news.google.com/rss/search?q=startup+%22raises%22+(%22seed%22+OR+%22series+a%22+OR+%22pre-seed%22)+when:7d&hl=en-US&gl=US&ceid=US:en": None,
     "https://news.google.com/rss/search?q=startup+%22raises%22+(%22seed%22+OR+%22series+a%22)+(europe+OR+berlin+OR+london+OR+paris+OR+amsterdam+OR+stockholm)+when:7d&hl=en-GB&gl=GB&ceid=GB:en": None,
     "https://news.google.com/rss/search?q=%22secures%22+(%22seed%22+OR+%22series+a%22)+funding+startup+when:7d&hl=en-US&gl=US&ceid=US:en": None,
+    "https://www.uktech.news/feed": "UK",
+    "https://www.maddyness.com/uk/feed/": "UK",
+    "https://www.startupticker.ch/en/news?format=feed&type=rss": "EU",
+    "https://arcticstartup.com/feed/": "EU",
+    "https://www.therecursive.com/feed/": "EU",
+    "https://techfundingnews.com/feed/": None,
+    "https://www.finsmes.com/feed": None,
+    "https://www.geekwire.com/fundings/feed/": "US",
+    "https://www.builtinnyc.com/rss.xml": "US",
+    "https://www.alleywatch.com/feed/": "US",
+    "https://technical.ly/feed/": "US",
 }
+
+GEOS = [
+    "germany", "berlin", "munich", "france", "paris", "netherlands", "amsterdam", "sweden", "stockholm", "denmark",
+    "copenhagen", "finland", "helsinki", "norway", "oslo", "spain", "madrid", "barcelona", "italy", "milan",
+    "switzerland", "zurich", "ireland", "dublin", "poland", "warsaw", "austria", "vienna", "belgium", "portugal",
+    "lisbon", "estonia", "czech", "london", "uk", "manchester", "cambridge", "san francisco", "new york", "boston",
+    "austin", "seattle", "los angeles", "chicago", "denver", "miami", "atlanta", "washington dc",
+]
+ROUNDS = ["seed", "pre-seed", "series a"]
+for _geo in GEOS:
+    _q = f'startup raises ("seed" OR "pre-seed" OR "series a") "{_geo}" when:14d'
+    FEEDS["https://news.google.com/rss/search?q=" + __import__("urllib.parse").parse.quote_plus(_q) + "&hl=en-US&gl=US&ceid=US:en"] = None
+for _r in ROUNDS:
+    for _verb in ("raises", "secures", "closes", "lands"):
+        _q = f'startup {_verb} "{_r}" when:14d'
+        FEEDS["https://news.google.com/rss/search?q=" + __import__("urllib.parse").parse.quote_plus(_q) + "&hl=en-US&gl=US&ceid=US:en"] = None
 
 VERBS = r"(?i:raises|raised|lands|secures|secured|closes|closed|bags|nabs|snags|scores|collects|picks up|gets|grabs|banks|pulls in|brings in|rakes in|pockets|wins)"
 WORD = r"[A-Z0-9][\w\.\-&'’]*"
@@ -110,9 +137,10 @@ def _pick_company_link(links: list[str], name: str) -> str | None:
 
 
 async def _parse_feed(f: Fetcher, url: str, default_region: str | None, cutoff: datetime) -> list[dict]:
-    text = await f.get_text(url, polite=False, robots=False)
+    text = await f.get_text(url, polite="news.google.com" in url, robots=False)
     if not text:
-        log.warning("feed unavailable: %s", url[:80])
+        if "paged=" not in url:
+            log.warning("feed unavailable: %s", url[:80])
         return []
     feed = feedparser.parse(text)
     out = []
@@ -155,7 +183,14 @@ async def _parse_feed(f: Fetcher, url: str, default_region: str | None, cutoff: 
 async def discover(f: Fetcher) -> list[dict]:
     import asyncio
     cutoff = datetime.now(timezone.utc) - timedelta(days=settings.lookback_days)
-    results = await asyncio.gather(*[_parse_feed(f, u, r, cutoff) for u, r in FEEDS.items()])
+    jobs = []
+    for u, r in FEEDS.items():
+        if "news.google.com" in u:
+            jobs.append((u, r))
+            continue
+        for page in range(1, settings.feed_pages + 1):  # WordPress-style feeds page back in time
+            jobs.append((u if page == 1 else u + ("&" if "?" in u else "?") + f"paged={page}", r))
+    results = await asyncio.gather(*[_parse_feed(f, u, r, cutoff) for u, r in jobs])
     merged: dict[str, dict] = {}
     for batch in results:
         for c in batch:

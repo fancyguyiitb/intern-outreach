@@ -223,3 +223,29 @@ def normalize_company_name(name: str) -> str:
     n = re.sub(r"\b(Inc|Inc\.|LLC|Ltd|Ltd\.|GmbH|AG|SAS|BV|B\.V\.|Limited|Corp|Corporation|Co\.|S\.A\.|SA|AB|Oy|ApS|PBC)\b\.?", "", n)
     n = re.sub(r"\s+", " ", n).strip(" ,.-|")
     return n
+
+
+FUND_HINT_RE = re.compile(r"(vc|venture|capital|fund|invest|angel|seed|accelerat|partners)", re.I)
+BIG_DOMAINS = {
+    "google.com", "microsoft.com", "apple.com", "amazon.com", "meta.com", "facebook.com", "openai.com", "anthropic.com",
+    "nvidia.com", "salesforce.com", "oracle.com", "ibm.com", "intel.com", "stripe.com", "shopify.com", "uber.com",
+    "airbnb.com", "netflix.com", "spotify.com", "databricks.com", "snowflake.com", "datadoghq.com", "cloudflare.com",
+    "atlassian.com", "figma.com", "notion.so", "canva.com", "revolut.com", "klarna.com", "n26.com", "monzo.com",
+    "wise.com", "deliveroo.com", "zalando.com", "booking.com", "adyen.com", "coinbase.com", "robinhood.com",
+    "doordash.com", "instacart.com", "lyft.com", "pinterest.com", "snap.com", "dropbox.com", "slack.com", "zoom.us",
+    "twilio.com", "gitlab.com", "hashicorp.com", "mongodb.com", "elastic.co", "okta.com", "palantir.com", "spacex.com",
+    "tesla.com", "rivian.com", "deel.com", "rippling.com", "gusto.com", "brex.com", "ramp.com", "plaid.com", "chime.com",
+    "mistral.ai", "huggingface.co", "scale.com", "vercel.com", "supabase.com", "linear.app", "miro.com", "personio.com",
+    "celonis.com", "uipath.com", "spotify.com", "bolt.eu", "getir.com", "glovoapp.com", "blablacar.com", "doctolib.fr",
+    "qonto.com", "backmarket.com", "contentsquare.com", "mirakl.com", "alan.com", "pennylane.com", "trade-republic.com",
+    "traderepublic.com", "flixbus.com", "gorillas.io", "sumup.com", "checkout.com", "gocardless.com", "truelayer.com",
+}
+
+
+def looks_like_fund(domain: str) -> bool:
+    """Heuristic: is this domain an investor / accelerator site?"""
+    if not domain or is_media_domain(domain):
+        return False
+    label = domain.split(".")[0]
+    tld = domain.rsplit(".", 1)[-1]
+    return tld in {"vc", "capital", "ventures", "fund", "vc"} or bool(FUND_HINT_RE.search(label))

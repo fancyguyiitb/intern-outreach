@@ -20,7 +20,16 @@ def _int(name: str, default: int) -> int:
 
 @dataclass
 class Settings:
-    workers: int = _int("WORKERS", 24)
+    workers: int = _int("WORKERS", 128)
+    hn_months: int = _int("HN_MONTHS", 6)
+    yc_batches: int = _int("YC_BATCHES", 10)
+    feed_pages: int = _int("FEED_PAGES", 5)
+    launch_hn_days: int = _int("LAUNCH_HN_DAYS", 365)
+    portfolio_pages_per_round: int = _int("PORTFOLIO_PAGES_PER_ROUND", 150)
+    max_open_jobs: int = _int("MAX_OPEN_JOBS", 60)
+    parse_processes: int = _int("PARSE_PROCESSES", 0)  # 0 = CPU cores - 2
+    crawl_discover_every: int = _int("CRAWL_DISCOVER_EVERY_MIN", 60) * 60
+    crawl_export_every: int = _int("CRAWL_EXPORT_EVERY_MIN", 15) * 60
     regions: set[str] = field(
         default_factory=lambda: {r.strip().upper() for r in os.getenv("REGIONS", "US,EU,UK,REMOTE").split(",") if r.strip()}
     )

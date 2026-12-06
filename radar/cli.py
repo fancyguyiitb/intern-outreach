@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +14,7 @@ from .db import DB
 from .http import Fetcher
 from . import pipeline
 
-ALL_SOURCES = {"yc", "hn", "news", "sec"}
+ALL_SOURCES = {"yc", "hn", "launchhn", "news", "portfolio", "sec"}
 
 
 def _setup_logging(verbose: bool):
@@ -45,6 +46,34 @@ def cmd_run(a):
     db = DB()
     stats = asyncio.run(pipeline.run_all(db, _sources(a.sources), a.limit, a.workers))
     _print_stats(stats["totals"])
+
+
+def cmd_crawl(a):
+    from . import sheets
+    from .enrich import website
+    db = DB()
+    # Own loop instead of asyncio.run(): asyncio.run waits for every cancelled task on exit,
+    # and a few stalled HTTP streams can make that wait forever.
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        agg = loop.run_until_complete(
+            pipeline.crawl_forever(db, _sources(a.sources), a.workers, hours=a.hours, stale_days=a.stale_days)
+        )
+        print("\n== this session ==")
+        for k, v in agg.items():
+            print(f"  {k:28} {v}")
+    except KeyboardInterrupt:
+        print("\nstopping... writing sheets")
+        db.conn.commit()
+        _, tc, nc = sheets.write_contacts(db)
+        _, ti, ni = sheets.write_internships(db)
+        print(f"contacts {tc} (+{nc}), internships {ti} (+{ni})")
+    finally:
+        website.shutdown_pool()
+    _print_stats(db.stats())
+    sys.stdout.flush()
+    os._exit(0)  # leftover sockets/threads from cancelled requests must not keep the process alive
 
 
 def cmd_discover(a):
@@ -127,10 +156,17 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("run", help="discover + enrich (the daily command)")
-    p.add_argument("--sources", default="all", help="comma list of yc,hn,news,sec (default all)")
+    p.add_argument("--sources", default="all", help="comma list of " + ",".join(sorted(ALL_SOURCES)) + " (default all)")
     p.add_argument("--limit", type=int, default=None, help="max companies to enrich this run")
     p.add_argument("--workers", type=int, default=settings.workers)
     p.set_defaults(fn=cmd_run)
+
+    p = sub.add_parser("crawl", help="run continuously: discover + enrich + export until Ctrl+C")
+    p.add_argument("--sources", default="all", help="comma list of " + ",".join(sorted(ALL_SOURCES)))
+    p.add_argument("--workers", type=int, default=settings.workers)
+    p.add_argument("--hours", type=float, default=0, help="stop after N hours (0 = run until Ctrl+C)")
+    p.add_argument("--stale-days", type=int, default=14, help="re-crawl a company after this many days")
+    p.set_defaults(fn=cmd_crawl)
 
     p = sub.add_parser("discover", help="only pull new companies from sources")
     p.add_argument("--sources", default="all")
