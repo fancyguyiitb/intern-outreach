@@ -29,7 +29,7 @@ MAIN_EMAILER_SHEET = SHEETS / "Company_DB.csv"
 
 CONTACT_COLS = ["Name", "Company", "Email", "Status"]
 INTERN_COLS = [
-    "Status", "Notes", "Type", "Company", "Role", "Location", "Region", "Remote", "Apply_Link", "Careers_Page", "Website",
+    "Status", "Notes", "Application_Record", "Type", "Company", "Role", "Location", "Region", "Remote", "Apply_Link", "Careers_Page", "Website",
     "Source_Link", "Funding", "Team_Size", "About", "Contact_Name", "Contact_Title", "Contact_Email",
     "Contact_Confidence", "Contact_LinkedIn", "Hiring_Email", "Posted", "First_Seen", "Last_Seen",
 ]
@@ -251,7 +251,7 @@ def write_internships(db: DB) -> tuple[Path, int, int]:
     def upsert(k: str, fresh: dict):
         nonlocal added
         if k in keyed:
-            keep = {c: keyed[k][c] for c in ("Status", "Notes", "First_Seen")}
+            keep = {c: keyed[k][c] for c in ("Status", "Notes", "Application_Record", "First_Seen")}
             keyed[k].update(fresh)
             keyed[k].update({c: v for c, v in keep.items() if v})
         else:
@@ -296,11 +296,18 @@ def write_internships(db: DB) -> tuple[Path, int, int]:
     # statuses written by the applier live in the DB, so a concurrent crawler export never loses them
     has_apps = db.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='applications'").fetchone()
     if has_apps:
-        apps = {r["apply_link"]: r for r in db.conn.execute("SELECT apply_link, status, submitted_at, attempted_at, detail FROM applications")}
+        app_cols = {r[1] for r in db.conn.execute("PRAGMA table_info(applications)")}
+        rec_col = "record_path" if "record_path" in app_cols else "NULL AS record_path"
+        apps = {r["apply_link"]: r for r in db.conn.execute(
+            f"SELECT apply_link, status, submitted_at, attempted_at, detail, {rec_col} FROM applications")}
         for r in rows:
             app = apps.get(r["Apply_Link"])
             if not app:
                 continue
+            if app["record_path"] and not r["Application_Record"]:
+                r["Application_Record"] = app["record_path"]  # answers, cover letter, contact, screenshots
+            if app["status"] in ("applied", "unconfirmed") and r["Notes"].startswith(("applier", "needs your input")):
+                r["Notes"] = ""  # resolved
             if not r["Status"] and app["status"] in ("applied", "closed", "skipped", "unconfirmed"):
                 when = (app["submitted_at"] or app["attempted_at"] or "")[:10]
                 r["Status"] = f"{app['status']} {when}".strip()

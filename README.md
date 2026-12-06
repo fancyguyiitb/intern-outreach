@@ -157,8 +157,13 @@ race, veteran, disability) use your setup answers, or "decline to self-identify"
 
 Watch mode (`apply --watch`) submits without review and never waits at the terminal:
 
-- order: remote roles open to you (anywhere / your country) first, then other remote, then on-site;
-  newest first within each group. Full-time new-grad roles and PhD/MBA-only roles are skipped
+- order: remote roles open to you (anywhere / your country) first, then remote with no stated limit,
+  then on-site; newest first within each group. Remote roles limited to another country ("Remote (US)"
+  when you live in India) are skipped: add `--any-remote` to include them. Full-time new-grad roles
+  and PhD/MBA-only roles are skipped too
+- after each submission the sheet row gets `Status = applied <date>` and an `Application_Record`
+  link to `data/applications/records/<date>-<company>-<role>.md`: every answer sent, the cover
+  letter, the contact person and hiring email for follow-up, screenshots and the job description
 - every `APPLY_WATCH_MIN` (20) minutes it re-exports the sheet from the DB and picks up new postings
 - at most `APPLY_DAILY_CAP` (40) submissions a day, `APPLY_GAP_SEC` (45) seconds apart
 - a question it cannot answer parks the posting as `needs your input` (sheet Notes) and beeps; run
@@ -173,6 +178,7 @@ Watch mode (`apply --watch`) submits without review and never waits at the termi
 | `apply --watch` | run forever, as above (`--remote` to restrict to remote roles) |
 | `apply --pending` | the parked postings, interactively |
 | `apply --remote` | only remote postings |
+| `apply --any-remote` | also remote roles limited to another country |
 | `apply --dry-run` | fill forms but never submit |
 | `apply --auto` | submit without review when nothing is missing (or `APPLY_AUTO_SUBMIT=true`) |
 | `apply --url <link>` | one posting, not from the sheet |

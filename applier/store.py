@@ -52,6 +52,10 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(applications)")}
+        if "record_path" not in cols:  # file with everything that was submitted (answers, letter, contact)
+            self.conn.execute("ALTER TABLE applications ADD COLUMN record_path TEXT")
+            self.conn.commit()
 
     # ---------------- answers
     def remember(self, question: str, answer: str, source: str, key: str | None = None):
@@ -107,14 +111,15 @@ class Store:
     def application(self, link: str) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM applications WHERE apply_link=?", (link,)).fetchone()
 
-    def log_application(self, link: str, company: str, role: str, status: str, detail: str = "", answers: dict | None = None):
+    def log_application(self, link: str, company: str, role: str, status: str, detail: str = "", answers: dict | None = None,
+                        record: str | None = None):
         submitted = now() if status == "applied" else None
         self.conn.execute(
-            """INSERT INTO applications (apply_link, company, role, status, detail, answers_json, attempted_at, submitted_at)
-               VALUES (?,?,?,?,?,?,?,?)
+            """INSERT INTO applications (apply_link, company, role, status, detail, answers_json, attempted_at, submitted_at, record_path)
+               VALUES (?,?,?,?,?,?,?,?,?)
                ON CONFLICT(apply_link) DO UPDATE SET status=excluded.status, detail=excluded.detail,
                answers_json=COALESCE(excluded.answers_json, answers_json), attempted_at=excluded.attempted_at,
-               submitted_at=COALESCE(excluded.submitted_at, submitted_at)""",
-            (link, company, role, status, detail[:500], json.dumps(answers, ensure_ascii=False) if answers else None, now(), submitted),
+               submitted_at=COALESCE(excluded.submitted_at, submitted_at), record_path=COALESCE(excluded.record_path, record_path)""",
+            (link, company, role, status, detail[:500], json.dumps(answers, ensure_ascii=False) if answers else None, now(), submitted, record),
         )
         self.conn.commit()

@@ -8,6 +8,7 @@ import re
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from radar.roles import degree_gated, is_internship
 
@@ -68,6 +69,7 @@ def load_queue(a, store: Store, prof: dict | None = None) -> list[dict]:
         rows = list(csv.DictReader(fh))
     regions = {r.strip().upper() for r in a.region.split(",")} if a.region else None
     answers_changed = store.answers_changed_at()
+    home = (prof or {}).get("country", "")
     day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = []
     for r in rows:
@@ -81,6 +83,8 @@ def load_queue(a, store: Store, prof: dict | None = None) -> list[dict]:
             continue
         if a.remote and not r.get("Remote"):
             continue
+        if remote_rank(r, home) == 2 and not a.any_remote:
+            continue  # remote, but only for residents of another country
         if regions and (r.get("Region") or "").upper() not in regions:
             continue
         if a.company and a.company.lower() not in (r.get("Company") or "").lower():
@@ -96,7 +100,6 @@ def load_queue(a, store: Store, prof: dict | None = None) -> list[dict]:
         if a.watch and st == "failed" and (prev["attempted_at"] or "") > day_ago:
             continue  # failed in the last 24h: do not hammer it
         out.append(r)
-    home = (prof or {}).get("country", "")
     out.sort(key=lambda r: r.get("First_Seen") or "", reverse=True)  # newest first...
     out.sort(key=lambda r: remote_rank(r, home))                     # ...within remote-first groups
     return out[: a.limit] if a.limit else out
@@ -110,6 +113,46 @@ def update_sheet():
         write_internships(DB())
     except Exception as e:
         _out(f"  (sheet not updated: {e})")
+
+
+# ---------------------------------------------------------------------------- application record
+CONTACT_COLS = ("Contact_Name", "Contact_Title", "Contact_Email", "Contact_LinkedIn", "Hiring_Email", "Careers_Page", "Website")
+
+
+def write_record(job: dict, status: str, detail: str, answers: dict) -> Path:
+    """One Markdown file per submitted application: what was sent, to whom, and who to follow up with."""
+    ctx = job.get("_ctx") or {}
+    slug = ctx.get("slug") or "job"
+    day = date.today().isoformat()
+    path = config.ARTIFACTS / "records" / f"{day}-{slug}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        f"# {job.get('Company', '')}: {job.get('Role', '')}", "",
+        f"- Status: {status} on {day} ({detail})",
+        f"- Posting: {job.get('Apply_Link', '')}",
+        f"- Location: {job.get('Location', '')}" + (f" | {job['Remote']}" if job.get("Remote") else ""),
+    ]
+    if job.get("About"):
+        lines.append(f"- About: {job['About']}")
+    contact = [(c, job.get(c)) for c in CONTACT_COLS if job.get(c)]
+    lines += ["", "## Contact", ""] + ([f"- {c.replace('_', ' ')}: {v}" for c, v in contact] or ["- none found yet"])
+    lines += ["", "## What was submitted", ""]
+    for q, ans in answers.items():
+        text = ", ".join(ans) if isinstance(ans, list) else str(ans)
+        if "\n" in text or len(text) > 120:
+            lines += ["", f"**{q}**", "", text, ""]
+        else:
+            lines.append(f"- **{q}**: {text}")
+    lines.append("- **Resume**: resume.pdf")
+    if ctx.get("letter"):
+        lines += ["", "## Cover letter", "", ctx["letter"]]
+    shots = sorted(config.ARTIFACTS.glob(f"{slug}-*.png"))
+    if shots:
+        lines += ["", "## Screenshots", ""] + [f"- ../{s.name}" for s in shots]
+    if ctx.get("description"):
+        lines += ["", "## Job description (as posted)", "", ctx["description"][:6000]]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
 
 
 # ---------------------------------------------------------------------------- unattended helpers
@@ -152,6 +195,7 @@ def apply_one(br, brain: Brain, store: Store, job: dict, a) -> tuple[str, str, d
     jd = {"company": job.get("Company"), "role": job.get("Role"), "location": job.get("Location"), "description": info["description"]}
     slug = re.sub(r"[^a-z0-9]+", "-", f"{jd['company']}-{jd['role']}".lower()).strip("-")[:60] or "job"
     files = {"resume": config.RESUME}
+    job["_ctx"] = ctx = {"slug": slug, "description": info["description"], "letter": "", "url": link}
     done: dict[str, dict] = {}
     for _pass in range(3):  # later passes catch follow-up questions revealed by earlier answers
         fields = [f for f in br.fields() if f["id"] not in done]
@@ -161,6 +205,7 @@ def apply_one(br, brain: Brain, store: Store, job: dict, a) -> tuple[str, str, d
         if any(p["answer"] == "cover_letter" for p in plan):
             letter = brain.cover_letter(jd)
             if letter:
+                ctx["letter"] = letter
                 files["cover_letter"] = br.text_to_pdf(letter, config.ARTIFACTS / f"{slug}-cover-letter.pdf")
         for item in plan:
             ok = br.fill(item, files)
@@ -303,7 +348,12 @@ def cmd_apply(a):
                 _out(f"   => {status}: {detail}")
                 tally[status] = tally.get(status, 0) + 1
                 if status != "dry_run":
-                    store.log_application(job["Apply_Link"], job.get("Company", ""), job.get("Role", ""), status, detail, answers)
+                    rec = None
+                    if status in ("applied", "unconfirmed"):
+                        rec = write_record(job, status, detail, answers)
+                        _out(f"   record: {rec}")
+                    store.log_application(job["Apply_Link"], job.get("Company", ""), job.get("Role", ""), status, detail, answers,
+                                          record=str(rec.relative_to(config.ROOT)).replace(chr(92), "/") if rec else None)
                     update_sheet()
                 if a.watch and status in ("applied", "unconfirmed"):
                     time.sleep(config.GAP_SEC)  # pace submissions
@@ -371,6 +421,8 @@ def main(argv=None):
     p.add_argument("--watch", action="store_true",
                    help="run forever: auto-submit, re-read the sheet every APPLY_WATCH_MIN, park anything that needs you")
     p.add_argument("--remote", action="store_true", help="only remote postings")
+    p.add_argument("--any-remote", action="store_true",
+                   help="also remote roles limited to another country (skipped by default: you are not eligible)")
     p.add_argument("--pending", action="store_true", help="only the postings parked because they need your input")
     p.set_defaults(fn=cmd_apply)
 
