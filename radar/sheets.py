@@ -280,5 +280,19 @@ def write_internships(db: DB) -> tuple[Path, int, int]:
         fresh.update({"Type": "Lead", "Role": role, "Location": c["location"] or "", "Apply_Link": apply, "Posted": c["funding_date"] or ""})
         upsert("lead:" + c["name"].lower(), fresh)
     rows = [keyed[k] for k in order]
+    # statuses written by the applier live in the DB, so a concurrent crawler export never loses them
+    has_apps = db.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='applications'").fetchone()
+    if has_apps:
+        apps = {r["apply_link"]: r for r in db.conn.execute("SELECT apply_link, status, submitted_at, attempted_at, detail FROM applications")}
+        for r in rows:
+            app = apps.get(r["Apply_Link"])
+            if not app:
+                continue
+            if not r["Status"] and app["status"] in ("applied", "closed", "skipped"):
+                when = (app["submitted_at"] or app["attempted_at"] or "")[:10]
+                r["Status"] = f"{app['status']} {when}".strip()
+            elif app["status"] == "failed" and not r["Notes"]:
+                # failures stay retryable: Status stays empty, the reason goes to Notes
+                r["Notes"] = ("applier failed: " + (app["detail"] or ""))[:150]
     path = _write(INTERNS, INTERN_COLS, rows)
     return path, len(rows), added

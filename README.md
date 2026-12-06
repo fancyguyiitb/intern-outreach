@@ -5,10 +5,12 @@ One repo for the whole internship outreach loop:
 1. **radar** finds recently funded small/mid US and EU startups, the people who work there, their
    emails and their open internships. Everything lands in a local SQLite DB that grows each run.
 2. **emailer** sends personalised emails (resume attached) from Gmail and tracks a `Status` per row.
+3. **applier** opens each internship posting in a visible browser, fills the whole form (details,
+   resume upload, screening questions, essays), lets you review, submits, and learns your answers.
 
 ```
 radar run  ->  data/radar.db  ->  radar export  ->  sheets/Startup_Contacts.csv     ->  emailer
-                                               ->  sheets/Intern_Applications.csv  ->  you apply
+                                               ->  sheets/Intern_Applications.csv  ->  applier
 ```
 
 ## Layout
@@ -16,12 +18,14 @@ radar run  ->  data/radar.db  ->  radar export  ->  sheets/Startup_Contacts.csv 
 ```
 radar/                 crawler package (python -m radar ...)
 emailer/               email_sender.py + templates/
+applier/               form filler (python -m applier ...)
 sheets/                Company_DB.csv           your original contact list (emailer default)
                        Startup_Contacts.csv     contacts found by radar, same 4-column format
                        Intern_Applications.csv  internship postings and leads with links
 data/radar.db          crawl database
 crawl.bat              continuous mode: keeps crawling until Ctrl+C
 run_daily.bat          one batch: radar run + export
+apply.bat              python -m applier apply (arguments pass through)
 ```
 
 `sheets/`, `data/`, `resume.pdf` and `.env` are git-ignored: they hold personal data.
@@ -109,6 +113,46 @@ Per company it crawls only the company's own site (robots.txt respected, 1 req/s
 team/about/careers pages, JSON-LD, mailto links, GitHub org public members, ATS job boards. Emails
 get a confidence: `found` (on a page), `pattern` (company's own format), `guess` (MX exists, common
 format). Advisors, investors and testimonial quotes are tagged as mentions and never emailed.
+
+## Applying
+
+```powershell
+python -m playwright install chromium     # once
+# put OPENAI_API_KEY=... in .env (essays and open questions; optional but recommended)
+python -m applier setup                   # once: confirm profile from resume.pdf + one-time questions
+python -m applier apply --limit 5         # or .\apply.bat --limit 5
+```
+
+It takes `Posting` rows from `sheets/Intern_Applications.csv` that have an empty `Status` and sit on
+Ashby, Greenhouse, Lever or Workable. For each one a Chromium window opens the posting, then:
+
+1. reads the job description, opens the application form, uploads `resume.pdf`
+2. fills every field: your details from the profile, screening questions from memory, the rest
+   (essays, "why us", odd questions) in one OpenAI call grounded in your resume and the job description.
+   It never invents facts: a personal fact it does not know is asked in the terminal
+3. asks you in the terminal for anything required it still cannot answer, and remembers the answer.
+   The same question in different words on a later form is answered from memory
+4. stops for review: edit anything in the browser, press Enter in the terminal to submit
+   (`s` skips, `q` quits). Edits you make are learned too
+5. confirms the submission, saves screenshots to `data/applications/`, and writes
+   `applied <date>` into the sheet's `Status`
+
+CAPTCHAs are never bypassed: it pauses and you solve them in the window. Answers you type or edit
+always win over AI-written ones, and essays are written fresh for each job. EEO questions (gender,
+race, veteran, disability) use your setup answers, or "decline to self-identify" if you gave none.
+
+| Command | What it does |
+|---|---|
+| `apply --dry-run` | fill forms but never submit |
+| `apply --auto` | submit without review when nothing is missing (or `APPLY_AUTO_SUBMIT=true`) |
+| `apply --url <link>` | one posting, not from the sheet |
+| `apply --company X` / `--region US` | filter the queue |
+| `setup --rebuild` / `setup --all` | re-read the resume / re-ask the one-time questions |
+| `answers` | list learned answers; `--forget ID`, `--set "question" "answer"` |
+| `status` | counts and recent attempts |
+
+Learned answers, application history and the browser profile (cookies, board logins) live in
+`data/`, so nothing is entered twice.
 
 ## Ground rules
 
