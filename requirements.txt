@@ -6,3 +6,4 @@ dnspython>=2.6
 python-dotenv>=1.0
 playwright>=1.45
 pypdf>=4.0
+langsmith>=0.3

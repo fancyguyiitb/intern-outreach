@@ -142,17 +142,23 @@ def bool_to_csv(value: bool) -> str:
     return "TRUE" if value else "FALSE"
 
 
+# Every status the tracker UI (python -m tracker) can write. Only "null" rows get the first email and
+# only "email_sent" rows get the follow-up, so replied / dead_end / bounced rows are never emailed again.
+KNOWN_STATUSES = (
+    "null", "email_sent", "followup_sent", "replied", "interested", "interviewing", "offer", "dead_end", "bounced",
+)
+
+
 def normalize_status(value: str) -> str:
     raw = (value or "").strip().lower()
     if raw in {"", "none", "null"}:
         return "null"
-    if raw == "email_sent":
-        return "email_sent"
-    if raw == "replied":
-        return "replied"
     if raw in {"followup_sent", "follow_up_sent"}:
         return "followup_sent"
-    return "null"
+    if raw in {"dead", "dead end", "dead-end"}:
+        return "dead_end"
+    # Unknown text (something typed by hand) is kept as-is: it is not "null", so the row is never emailed.
+    return raw
 
 
 def parse_first_email(raw_email: str) -> str:
@@ -571,6 +577,7 @@ def main() -> None:
         preview_emails(rows, start)
         return
     selected_rows = rows[start : end + 1]
+    selected_status = [row["Status"] for row in selected_rows]
 
     if GMAIL_ADDRESS == "your_email@gmail.com" or GMAIL_APP_PASSWORD == "your_app_password":
         log("WARN", "Set GMAIL_ADDRESS and GMAIL_APP_PASSWORD before sending real emails.")
@@ -645,6 +652,14 @@ def main() -> None:
                 attempted_for_batch = 0
 
         if csv_updated:
+            # Re-read the sheet and change only the rows sent in this run, so statuses set meanwhile
+            # (in the tracker UI or by hand) are kept.
+            changed = {i: rows[i]["Status"] for i in range(start, end + 1) if rows[i]["Status"] != selected_status[i - start]}
+            fresh, _, _, fresh_encoding = load_csv(CSV_PATH)
+            if len(fresh) == len(rows):
+                for i, status in changed.items():
+                    fresh[i]["Status"] = status
+                rows, source_encoding = fresh, fresh_encoding
             save_csv(CSV_PATH, rows, fieldnames, encoding=source_encoding)
             log("SUCCESS", "CSV updated with latest Status for processed rows in selected range.")
 

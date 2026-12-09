@@ -1,15 +1,71 @@
-# secrets
+# ---------------- secrets ----------------
+# .env holds the Gmail app password, OpenAI and LangSmith keys. Only .env.example is committed.
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+credentials*.json
+token*.json
+client_secret*.json
+service-account*.json
 
-# personal data: contact sheets, crawl database, resume
+# ---------------- personal data ----------------
+# contact sheets (names, emails of real people), resume, everything under data/:
+#   data/radar.db, data/outreach.db (emails, replies, AI analyses, drafts), data/backups/ (sheet copies),
+#   data/profile.json, data/applications/ (screenshots, cover letters), data/browser-profile/ (cookies, logins)
 sheets/*.csv
 sheets/*.tmp
+sheets/*.xlsx
+sheets/*.xls
+/*.csv
+/*.xlsx
+/*.xls
 data/
-resume.pdf
+resume*.pdf
+*.pdf
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
 *.bak
+contacts_*.csv
 
-# generated
+# ---------------- generated ----------------
 emailer/previews/
 logs/
+*.log
 __pycache__/
 *.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# tracker UI (Next.js): dependencies and builds
+tracker/web/node_modules/
+tracker/web/.next/
+tracker/web/.next-dev/
+tracker/web/out/
+tracker/web/next-env.d.ts
+tracker/web/*.tsbuildinfo
+node_modules/
+npm-debug.log*
+
+# Playwright / browser artifacts
+test-results/
+playwright-report/
+.playwright/
+
+# ---------------- environments & editors ----------------
+.venv/
+venv/
+env/
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+.claude/

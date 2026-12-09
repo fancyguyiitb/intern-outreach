@@ -1,0 +1,35 @@
+{
+  "_help": "Email styles for AI-written campaigns (tracker 'Send emails' page). Each contact gets one style for its first email and follow-up, so you can compare reply rates per style on the dashboard. 'original' sends the template unchanged and is the control group. Set enabled=false to stop using a style; add your own with a new key.",
+  "styles": [
+    {
+      "key": "original",
+      "name": "Original template",
+      "enabled": true,
+      "instructions": ""
+    },
+    {
+      "key": "professional",
+      "name": "Professional",
+      "enabled": true,
+      "instructions": "Formal, polished and respectful, like a strong cover email. Clear structure: who I am, what I want, 3 crisp highlights as bullets, a polite call to action. No humour. Subject: straightforward and specific."
+    },
+    {
+      "key": "quirky",
+      "name": "Slightly quirky",
+      "enabled": true,
+      "instructions": "Warm, human and a little playful: one light, clever line (e.g. about building things, energy meters or trains) but never silly, sarcastic or over-familiar. Still clearly competent. Short paragraphs, at most 2 bullets. Subject: memorable and a bit playful, but still says what the email is about."
+    },
+    {
+      "key": "concise",
+      "name": "Short & direct",
+      "enabled": true,
+      "instructions": "Very short: under 90 words. No bullets. Gets to the ask in the first sentence, one line of proof (the strongest 1-2 achievements), then the ask for a quick chat. Subject: 3-6 words, direct."
+    },
+    {
+      "key": "builder",
+      "name": "Builder story",
+      "enabled": true,
+      "instructions": "Opens with a concrete thing I built (a hook from the resume, e.g. the IoT smart energy meter or the real-time AI monitoring system) and what I learned, then connects it to wanting to build with their team. Confident, hands-on maker tone. Subject: references building something."
+    }
+  ]
+}

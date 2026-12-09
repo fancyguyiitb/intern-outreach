@@ -19,13 +19,19 @@ radar run  ->  data/radar.db  ->  radar export  ->  sheets/Startup_Contacts.csv 
 radar/                 crawler package (python -m radar ...)
 emailer/               email_sender.py + templates/
 applier/               form filler (python -m applier ...)
+tracker/               local web UI: Gmail replies, AI triage, sending, dashboard (python -m tracker)
+tracker/web/           its Next.js frontend
 sheets/                Company_DB.csv           your original contact list (emailer default)
                        Startup_Contacts.csv     contacts found by radar, same 4-column format
                        Intern_Applications.csv  internship postings and leads with links
 data/radar.db          crawl database
+data/outreach.db       tracker database (messages, replies, analysis, drafts)
 crawl.bat              continuous mode: keeps crawling until Ctrl+C
 run_daily.bat          one batch: radar run + export
 apply.bat              python -m applier apply (arguments pass through)
+email.bat              the emailer on its own (arguments pass through)
+tracker.bat            the tracker UI (builds it on first run)
+start.bat              tracker API + live UI in two windows, opens the browser
 autopilot.bat          crawler window + applier in watch mode
 ```
 
@@ -67,6 +73,66 @@ python emailer\email_sender.py --startups preview 0
 The emailer asks for a row range and a mode (`send`, `followup`, `preview`). It only sends `send`
 to rows with Status `null` and `followup` to rows with Status `email_sent`, then writes the new
 Status back. Keep `TEST_MODE` / `DRY_RUN` on until a preview looks right.
+
+`email.bat` runs the same emailer on its own (`email.bat --startups`, `email.bat preview 0` ...).
+Rows whose Status is anything but `null` / `email_sent` (replied, interested, dead_end, bounced ...)
+are never emailed again, and a run only writes back the rows it sent, so statuses changed meanwhile
+in the tracker are kept.
+
+## Tracker (local web UI)
+
+```powershell
+.\start.bat              # one command: API + UI in two terminal windows, opens http://localhost:3000
+.\tracker.bat            # or: single process, builds the UI once (needs Node.js), opens http://127.0.0.1:8765
+.\tracker.bat sync       # Gmail sync + reply analysis in the terminal, no UI
+.\tracker.bat rebuild    # after editing tracker\web
+```
+
+Everything runs on this computer: a Python server bound to 127.0.0.1 and a Next.js UI built to
+static files. The page updates live (Server-Sent Events): a sync, a campaign or a status change shows
+up in every open tab at once. Nothing new to set up: it uses `GMAIL_ADDRESS` / `GMAIL_APP_PASSWORD`
+(Gmail over IMAP, read-only, nothing is marked read) and `OPENAI_API_KEY` from `.env`.
+
+- **Sync Gmail** (button, and every 30 min while open) reads sent mail, replies and bounce notices
+  for every address in the sheets. A colleague answering in the same thread counts as a reply.
+- **What happened to each email**: delivered, replied, address doesn't exist, blocked by the
+  company's firewall / mail filter, server unreachable, inbox full, delayed. Each bounce shows the
+  server's own answer. Any final bounce or block marks the contact `bounced`.
+- **AI reply analysis** (OpenAI) per reply: category (interested, interview, referral, question, not
+  hiring, rejection, asked to stop, auto reply, bounce), sentiment, a one-line summary, the next
+  step, a draft reply, and any address they redirected you to (one click adds it to the sheet).
+  Clear no's, "left the company" and "please stop" become `dead_end`.
+- **Needs reply** inbox: edit the draft and send it in the same Gmail thread (dry run / test / live).
+- **Contacts**: search and filter by status, delivery outcome, sheet; bulk-mark; "Gone cold" (no
+  reply 14 days after the follow-up) can be marked dead ends in one click.
+- **Send emails**: the emailer's first email / follow-up for the next N eligible rows of a sheet,
+  with preview, dry run and test modes and a live log.
+- **Dashboard**: reply rate, funnel, delivery outcomes, weekly sent / replies, reply types.
+- **Email styles (A/B)**: pick a writing style or "Mix" on Send emails. Each email and subject is
+  rewritten by OpenAI from your template + `resume.pdf` (no invented facts; your signature and resume
+  link are added unchanged). Mix rotates styles evenly, a contact keeps its style for the follow-up, and
+  the dashboard compares reply rates per style. `original` (template as-is) is the control group.
+  Edit or add styles in `emailer/styles.json`; every sent email's exact text is kept per contact.
+
+Status changes (yours or automatic) are written straight into the sheet's `Status` column, and the
+first write of each day keeps a copy in `data/backups/`. A status you set by hand is never changed
+automatically. If a sheet is open in Excel, the change waits and is retried. Statuses:
+`null`, `email_sent`, `followup_sent`, `replied`, `interested`, `interviewing`, `offer`, `dead_end`, `bounced`.
+
+OpenAI cost: with `LANGSMITH_API_KEY` in `.env`, every OpenAI call (email writing, reply analysis,
+the applier) is traced to the LangSmith project `intern-outreach` with model, tokens and cost, grouped
+under `write_email` (tagged with the style) and `analyze_reply`. Prompt and reply text are not sent to
+LangSmith unless `LANGSMITH_LOG_CONTENT=true`. A gpt-5-mini email costs about $0.004.
+
+Long runs stay responsive: emails are written at most 6 ahead of sending, a dropped Gmail connection is
+reopened, the run stops by itself on Gmail's daily sending limit or 5 failures in a row, and the
+UI fetches only new log lines.
+
+Settings (`.env`, all optional): `TRACKER_SYNC_DAYS` (400, how far back the first sync reads),
+`TRACKER_COLD_DAYS` (14), `TRACKER_FOLLOWUP_AFTER_DAYS` (5), `TRACKER_AUTO_SYNC_MIN` (30, 0 = off),
+`TRACKER_PORT` (8765), `TRACKER_SHEETS` (`Company_DB=sheets/Company_DB.csv,Startup_Contacts=...`).
+Data lives in `data/outreach.db`. To work on the UI with hot reload, keep the tracker running and run
+`npm run dev` in `tracker/web` (http://localhost:3000).
 
 ## The two sheets
 

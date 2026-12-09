@@ -13,7 +13,7 @@ Over the past years, I have focused on building and improving **real-world syste
 
 I am highly motivated to take ownership, work closely with the team, and contribute consistently over the long run.
 
-I have also attached my [resume]({https://drive.google.com/file/d/1P9Uh-WlxA3WlwBuRmtKpO9UgkSZ1SjpI/view?usp=sharing}) PDF for quick reference.
+I have also attached my [resume](https://drive.google.com/file/d/1P9Uh-WlxA3WlwBuRmtKpO9UgkSZ1SjpI/view?usp=sharing) PDF for quick reference.
 
 I would greatly value the opportunity to contribute to **{company}** and would be glad to discuss how I can add value to your team.
 
