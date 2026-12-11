@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 import email_sender as es
 from applier import llm
 
-from . import ai, config, db, delivery, events, gmail, mailer, sheets, writer
+from . import ai, config, db, delivery, events, gmail, mailer, scheduler, sheets, writer
 
 PAGE = 100
 
@@ -281,6 +281,7 @@ def _stats() -> dict:
         }
         meta = {k: db.get_meta(con, k) for k in ("synced_at", "imported_at")}
         oldest = one("SELECT MIN(date) FROM messages")
+        active_batches = one(f"SELECT COUNT(*) FROM batches WHERE status IN {scheduler.ACTIVE}")
     return {
         "total": total, "contacted": contacted, "replied": replied, "human_replied": human_replied,
         "reply_rate": (human_replied / contacted) if contacted else 0,
@@ -291,8 +292,55 @@ def _stats() -> dict:
         "cold": cold, "needs_action": needs_action, "not_contacted": by_status.get("null", 0),
         "by_status": by_status, "by_sheet": by_sheet, "categories": categories, "recent": recent,
         "weekly": [{"week": k, **v} for k, v in counts.items()], "oldest_message": oldest, "delivery": deliveries, "variants": variants,
-        **meta,
+        "active_batches": active_batches, **meta,
     }
+
+
+def list_batches() -> list[dict]:
+    with db.connect() as con:
+        out = []
+        for r in con.execute("SELECT * FROM batches ORDER BY id DESC LIMIT 100"):
+            b = dict(r)
+            b["counts"] = scheduler.counts(con, b["id"])
+            nxt = con.execute(
+                "SELECT MIN(send_at), MAX(send_at) FROM batch_emails WHERE batch_id=? AND status='written'", (b["id"],)
+            ).fetchone()
+            b["next_at"], b["last_at"] = nxt[0], nxt[1]
+            b["last_sent_at"] = con.execute("SELECT MAX(sent_at) FROM batch_emails WHERE batch_id=?", (b["id"],)).fetchone()[0]
+            out.append(b)
+    return out
+
+
+def batch_detail(batch_id: int, since: int = 0) -> dict:
+    """The batch, its emails (without bodies: open one to read it) and log lines after id `since`."""
+    with db.connect() as con:
+        b = con.execute("SELECT * FROM batches WHERE id=?", (batch_id,)).fetchone()
+        if b is None:
+            raise KeyError(f"batch {batch_id}")
+        emails = [dict(r) for r in con.execute(
+            """SELECT id, contact_email, row, name, company, variant, subject, status, send_at, sent_at, error
+               FROM batch_emails WHERE batch_id=? ORDER BY COALESCE(send_at, '9'), row, id""",
+            (batch_id,),
+        )]
+        log = [dict(r) for r in con.execute(
+            "SELECT id, ts, line FROM batch_log WHERE batch_id=? AND id>? ORDER BY id DESC LIMIT 2000", (batch_id, since)
+        )][::-1]
+        counts = scheduler.counts(con, batch_id)
+    return {**dict(b), "counts": counts, "emails": emails, "log": log, "min_gap": scheduler.MIN_GAP}
+
+
+def batch_email(email_id: int) -> dict:
+    with db.connect() as con:
+        r = con.execute("SELECT * FROM batch_emails WHERE id=?", (email_id,)).fetchone()
+    if r is None:
+        raise KeyError(f"email {email_id}")
+    e = dict(r)
+    e["html"] = (
+        es.render_email_html(e["body"].replace("{", "{{").replace("}", "}}"), name=es.format_name(e["name"]),
+                             company=es.format_company(e["company"]))
+        if e["body"] else None
+    )
+    return e
 
 
 def settings() -> dict:
@@ -327,7 +375,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _json(self, data, code: int = 200) -> None:
-        self._send(code, json.dumps(data, default=str).encode(), "application/json")
+        self._send(code, json.dumps(data, default=str).encode(), "application/json; charset=utf-8")
 
     def do_GET(self):  # noqa: N802
         if not self._host_ok():
@@ -359,6 +407,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"available": len(rows), "targets": rows[:limit]})
             if url.path == "/api/eligible":
                 return self._json({s: {m: len(mailer.eligible(s, m)) for m in ("send", "followup")} for s in config.SHEETS})
+            if url.path == "/api/batches":
+                return self._json(list_batches())
+            if url.path == "/api/batch":
+                return self._json(batch_detail(int(q["id"]), int(q.get("since") or 0)))
+            if url.path == "/api/batch_email":
+                return self._json(batch_email(int(q["id"])))
             if url.path == "/api/preview":
                 subject, body = mailer.preview(q.get("mode", "send"), q.get("email"), q.get("sheet"), q.get("style", "original"))
                 return self._json({"subject": subject, "html": body})
@@ -505,6 +559,38 @@ class Handler(BaseHTTPRequestHandler):
                     progress=lambda **kw: (j.progress.update(kw), events.bump_job()),
                 ),
             ).as_dict()
+        if path == "/api/batch/create":
+            style = b.get("style") or "original"
+            if style != "mix":
+                writer.style(style)  # validates
+            if b.get("mode") == "live" and not b.get("confirm"):
+                raise ValueError("live batches need confirm=true")
+            days = b.get("followup_days")
+            bid = scheduler.create(
+                b["sheet"], b.get("kind", "send"), int(b.get("limit") or 0), style, b.get("subject") or "", b.get("mode", "dry"),
+                start_row=int(b["start_row"]) if b.get("start_row") else None,
+                followup_days=None if days in (None, "") else int(days),
+                scheduled_at=b.get("scheduled_at") or None,
+                window_min=float(b["window_min"]) if b.get("window_min") else None,
+                name=b.get("name") or "",
+            )
+            return {"id": bid}
+        if path == "/api/batch/schedule":
+            return scheduler.plan(int(b["id"]), b["scheduled_at"], float(b.get("window_min") or 1))
+        if path == "/api/batch/send_now":
+            return scheduler.send_now(int(b["id"]), float(b["window_min"]) if b.get("window_min") else None)
+        if path in ("/api/batch/pause", "/api/batch/resume", "/api/batch/cancel"):
+            getattr(scheduler, path.rsplit("/", 1)[1])(int(b["id"]))
+            return {"ok": True}
+        if path == "/api/batch_email/update":
+            scheduler.update_email(int(b["id"]), b.get("subject", ""), b.get("body", ""))
+            return {"ok": True}
+        if path == "/api/batch_email/skip":
+            scheduler.skip_email(int(b["id"]))
+            return {"ok": True}
+        if path == "/api/batch_email/regenerate":
+            scheduler.regenerate_email(int(b["id"]))
+            return batch_email(int(b["id"]))
         raise KeyError(path)
 
 
@@ -512,4 +598,5 @@ def serve(port: int) -> ThreadingHTTPServer:
     ThreadingHTTPServer.daemon_threads = True  # open live-update streams must not block Ctrl+C
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=auto_sync_loop, daemon=True).start()
+    scheduler.start()  # writes drafts and sends scheduled batches in the background
     return httpd

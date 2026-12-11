@@ -101,7 +101,7 @@ main { min-width: 0; }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 
-input[type=text], input[type=number], input[type=search], select, textarea {
+input[type=text], input[type=number], input[type=search], input[type=datetime-local], select, textarea {
   font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
 }
 textarea { width: 100%; resize: vertical; line-height: 1.5; }

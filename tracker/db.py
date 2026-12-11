@@ -49,6 +49,31 @@ CREATE TABLE IF NOT EXISTS sent_emails (
     subject TEXT, body TEXT, sent_at TEXT, mode TEXT
 );
 CREATE INDEX IF NOT EXISTS sent_emails_contact ON sent_emails(contact_email);
+
+-- scheduled batches: emails written ahead as drafts, sent later spread over a window with jitter
+CREATE TABLE IF NOT EXISTS batches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT, name TEXT,
+    sheet TEXT, kind TEXT, style TEXT, subject TEXT,
+    mode TEXT,                                  -- live | test | dry
+    status TEXT,                                -- preparing | ready | scheduled | sending | paused | done | cancelled
+    scheduled_at TEXT, window_min REAL,         -- UTC start, and minutes the sends are spread over
+    note TEXT                                   -- why it paused, etc.
+);
+CREATE TABLE IF NOT EXISTS batch_emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL,
+    contact_email TEXT NOT NULL, row INTEGER, name TEXT, company TEXT,
+    variant TEXT, subject TEXT, body TEXT,      -- final markdown, braces not escaped
+    status TEXT,                                -- pending | written | sent | failed | skipped | cancelled
+    send_at TEXT, sent_at TEXT, error TEXT
+);
+CREATE INDEX IF NOT EXISTS batch_emails_batch ON batch_emails(batch_id, status, send_at);
+CREATE INDEX IF NOT EXISTS batch_emails_contact ON batch_emails(contact_email, status);
+CREATE TABLE IF NOT EXISTS batch_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id INTEGER, ts TEXT, line TEXT
+);
+CREATE INDEX IF NOT EXISTS batch_log_batch ON batch_log(batch_id, id);
 """
 
 

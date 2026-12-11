@@ -99,6 +99,14 @@ def eligible(sheet: str, mode: str, followup_days: int | None = None, start_row:
             "SELECT email, name, company, last_sent_at, row_idx + 2 AS row FROM contacts WHERE sheet=? AND status=? AND row_idx + 2 >= ? ORDER BY row_idx",
             (sheet, want, start_row or 0),
         )]
+        reserved = {
+            r[0] for r in con.execute(
+                """SELECT be.contact_email FROM batch_emails be JOIN batches b ON b.id = be.batch_id
+                   WHERE be.status IN ('pending','written') AND b.status NOT IN ('done','cancelled')"""
+            )
+        }
+    if reserved:
+        rows = [r for r in rows if r["email"] not in reserved]
     if mode == "followup" and days > 0:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
         # last_sent_at unknown (sent before the first Gmail sync window) counts as old enough

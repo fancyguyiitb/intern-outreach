@@ -96,6 +96,7 @@ export interface Stats {
   weekly: { week: string; out: number; in: number }[];
   delivery: Record<string, number>;
   variants: VariantStat[];
+  active_batches: number;
   oldest_message: string | null;
   synced_at: string;
   imported_at: string;
@@ -138,4 +139,49 @@ export interface Job {
     written?: number;
     current?: { row: number; email: string; company: string; variant: string } | null;
   };
+}
+
+export type BatchStatus = "preparing" | "ready" | "scheduled" | "sending" | "paused" | "done" | "cancelled";
+export type BatchEmailStatus = "pending" | "written" | "sent" | "failed" | "skipped" | "cancelled";
+export type BatchCounts = Record<BatchEmailStatus, number> & { total: number };
+
+export interface Batch {
+  id: number;
+  created_at: string;
+  name: string;
+  sheet: string;
+  kind: "send" | "followup";
+  style: string;
+  subject: string;
+  mode: "live" | "test" | "dry";
+  status: BatchStatus;
+  scheduled_at: string | null;
+  window_min: number | null;
+  note: string | null;
+  counts: BatchCounts;
+  next_at?: string | null;
+  last_at?: string | null;
+  last_sent_at?: string | null;
+}
+
+export interface BatchEmail {
+  id: number;
+  contact_email: string;
+  row: number;
+  name: string;
+  company: string;
+  variant: string;
+  subject: string | null;
+  status: BatchEmailStatus;
+  send_at: string | null;
+  sent_at: string | null;
+  error: string | null;
+  body?: string | null;
+  html?: string | null;
+}
+
+export interface BatchDetail extends Batch {
+  emails: BatchEmail[];
+  log: { id: number; ts: string; line: string }[];
+  min_gap: number;
 }

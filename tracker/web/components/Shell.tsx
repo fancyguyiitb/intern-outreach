@@ -14,6 +14,7 @@ const NAV = [
   { href: "/replies/", label: "All replies", icon: "↩", badge: "replied" },
   { href: "/contacts/", label: "Contacts", icon: "☰", badge: null },
   { href: "/campaigns/", label: "Send emails", icon: "➤", badge: null },
+  { href: "/scheduled/", label: "Scheduled", icon: "◷", badge: "active_batches" },
 ] as const;
 
 const TITLES: Record<string, string> = {
@@ -22,6 +23,7 @@ const TITLES: Record<string, string> = {
   "/replies/": "All replies",
   "/contacts/": "Contacts",
   "/campaigns/": "Send emails",
+  "/scheduled/": "Scheduled batches",
 };
 
 const JOB_NAMES: Record<string, string> = { sync: "Syncing Gmail", analyze: "Analyzing replies", campaign: "Sending emails" };

@@ -1,14 +1,14 @@
 Dear {name},
 
-I wanted to follow up on my previous email regarding a **remote internship (software roles)** at **{company}**.
+I am Sarthak, an **Electrical Engineering** student at **IIT Bombay**, following up on my earlier email about a **remote software / AI internship** at **{company}**.
 
-I remain very interested and am looking at this as a **long-term commitment of 6+ months, starting January**, because I genuinely want to learn and build with the team. I would be grateful for a chance to discuss possible openings. 
+Since then I have kept building **sherLOG**, my autonomous SRE agent that diagnoses production incidents with evidence-backed root causes. I would love to bring that same energy to your team, as a **long-term commitment of 6+ months, starting January**. I would be grateful for a short chat about any openings.
 
-I have also mentioned my [resume]({resume_link}) for quick reference.
+Here is my [resume]({resume_link}) for quick reference.
 
-Thank you for your time. 
+Thank you for your time.
 
-Sincerely, 
+Sincerely,
 Sarthak Niranjan
 +91 8303561184
 niranjansarthak@gmail.com

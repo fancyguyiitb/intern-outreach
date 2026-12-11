@@ -11,25 +11,25 @@
       "key": "professional",
       "name": "Professional",
       "enabled": true,
-      "instructions": "Formal, polished and respectful, like a strong cover email. Clear structure: who I am, what I want, 3 crisp highlights as bullets, a polite call to action. No humour. Subject: straightforward and specific."
+      "instructions": "Formal, polished and respectful, like a strong cover email. Clear structure: who I am, what I want, 3 crisp software/AI highlights as bullets, a polite call to action. No humour. Subject: confident and specific, built on one concrete achievement (e.g. the SRE agent), never a generic 'internship inquiry'."
     },
     {
       "key": "quirky",
       "name": "Slightly quirky",
       "enabled": true,
-      "instructions": "Warm, human and a little playful: one light, clever line (e.g. about building things, energy meters or trains) but never silly, sarcastic or over-familiar. Still clearly competent. Short paragraphs, at most 2 bullets. Subject: memorable and a bit playful, but still says what the email is about."
+      "instructions": "Warm, human and a little playful: one light, clever line (e.g. about an AI agent that debugs outages so engineers can sleep, or teaching a room to recognise faces) but never silly, sarcastic or over-familiar. Still clearly competent. Short paragraphs, at most 2 bullets. Subject: memorable and a bit playful, with a curiosity hook, but still honest about what the email is."
     },
     {
       "key": "concise",
       "name": "Short & direct",
       "enabled": true,
-      "instructions": "Very short: under 90 words. No bullets. Gets to the ask in the first sentence, one line of proof (the strongest 1-2 achievements), then the ask for a quick chat. Subject: 3-6 words, direct."
+      "instructions": "Very short: under 90 words. No bullets. Gets to the ask in the first sentence, one line of proof (the strongest 1-2 software/AI achievements), then the ask for a quick chat. Subject: 3-7 words, punchy, one concrete detail."
     },
     {
       "key": "builder",
       "name": "Builder story",
       "enabled": true,
-      "instructions": "Opens with a concrete thing I built (a hook from the resume, e.g. the IoT smart energy meter or the real-time AI monitoring system) and what I learned, then connects it to wanting to build with their team. Confident, hands-on maker tone. Subject: references building something."
+      "instructions": "Opens with a concrete software/AI thing I built (a hook from the resume, e.g. sherLOG, the autonomous SRE agent that root-causes incidents, or the real-time AI Room Guard) and what I learned, then connects it to wanting to build with their team. Confident, hands-on maker tone. Subject: names the thing I built, in a way that makes them curious."
     }
   ]
 }

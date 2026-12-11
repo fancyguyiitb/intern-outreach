@@ -113,6 +113,17 @@ up in every open tab at once. Nothing new to set up: it uses `GMAIL_ADDRESS` / `
   link are added unchanged). Mix rotates styles evenly, a contact keeps its style for the follow-up, and
   the dashboard compares reply rates per style. `original` (template as-is) is the control group.
   Edit or add styles in `emailer/styles.json`; every sent email's exact text is kept per contact.
+- **Scheduled**: write a whole batch now, send it later. Pick the rows, style and mode, a start date and
+  time, and a window to spread it over (default about one email a minute). The AI writes every draft
+  right away, 4 at a time, and you can read, edit, rewrite or remove any of them before they go. At the
+  start time the emails send themselves, each at a random moment in its own slot and never closer than
+  20 s (`TRACKER_MIN_GAP_SEC`), so Gmail never sees a burst. Contacts in a batch are held back from
+  other campaigns, and each contact's status is checked again just before sending, so anyone who
+  replied or bounced in the meantime is skipped. You can pause, resume, reschedule, "send now" or cancel
+  a batch at any time. The tracker has to be running at send time. While a batch waits, Windows is kept
+  from idle sleep (closing the lid or shutting down still stops it). If the PC was off, the batch
+  carries on when the tracker starts again, re-spaced from that moment. Gmail's daily limit pauses the
+  batch until you resume it.
 
 Status changes (yours or automatic) are written straight into the sheet's `Status` column, and the
 first write of each day keeps a copy in `data/backups/`. A status you set by hand is never changed

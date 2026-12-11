@@ -12,11 +12,12 @@ interface Live {
   stats: Stats | null;
   settings: Settings | null;
   job: Job | null;          // current / last background job, with its full log
+  jobVersion: number;       // bumps on every new job or batch log line
 }
 
 const MAX_KEEP = 3000; // log lines kept in the page; the full log stays on the server (Copy log copies these)
 
-const LiveCtx = createContext<Live>({ version: 0, connected: false, stats: null, settings: null, job: null });
+const LiveCtx = createContext<Live>({ version: 0, connected: false, stats: null, settings: null, job: null, jobVersion: 0 });
 export const useLive = () => useContext(LiveCtx);
 
 /** Fetch a GET endpoint and refetch it every time the server reports a change. */
@@ -205,7 +206,7 @@ export default function Providers({ children }: { children: ReactNode }) {
   };
 
   return (
-    <LiveCtx.Provider value={{ version: version + retry * 1000, connected, stats, settings, job }}>
+    <LiveCtx.Provider value={{ version: version + retry * 1000, connected, stats, settings, job, jobVersion: epoch * 1_000_000 + Math.max(0, state.job) }}>
       <UICtx.Provider
         value={{ openContact: setContact, contact, toast, confirm, tip, activityOpen, setActivityOpen }}
       >
