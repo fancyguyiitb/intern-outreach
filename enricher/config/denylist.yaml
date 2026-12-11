@@ -1,0 +1,51 @@
+# Hosts the enricher never fetches (any subdomain). Enforced in net/denylist.py with tests.
+denied:
+  - linkedin.com
+  - lnkd.in
+  - wellfound.com
+  - angel.co
+  - instahyre.com
+  - cutshort.io
+  - glassdoor.com
+  - glassdoor.co.in
+  - glassdoor.co.uk
+  - indeed.com
+  - indeed.co.in
+  - apollo.io
+  - rocketreach.co
+  - zoominfo.com
+  - github.com          # no email harvesting from GitHub (acceptable use policy)
+  - facebook.com
+  - instagram.com
+
+# Hosts allowed only on these path prefixes (regular expressions, matched against the path).
+# Everything else on these hosts is treated as denied. Only sources/jobboards uses them.
+restricted:
+  internshala.com:
+    - "^/internships/[a-z0-9-]+-internship/?(page-\\d+/?)?$"
+    - "^/jobs/[a-z0-9-]+-jobs/?(page-\\d+/?)?$"
+    - "^/robots\\.txt$"
+  naukri.com:
+    - "^/[a-z0-9-]+-jobs/?$"
+    - "^/robots\\.txt$"
+
+# Search results from these hosts are discarded before parsing; never used as a source_url.
+search_discard:
+  - linkedin.com
+  - lnkd.in
+  - glassdoor.com
+  - indeed.com
+  - wellfound.com
+  - instahyre.com
+  - cutshort.io
+  - naukri.com
+  - internshala.com
+  - apollo.io
+  - rocketreach.co
+  - zoominfo.com
+  - github.com
+  - facebook.com
+  - instagram.com
+  - twitter.com
+  - x.com
+  - youtube.com

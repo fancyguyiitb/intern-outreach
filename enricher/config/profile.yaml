@@ -1,0 +1,18 @@
+# Default search profile. The active copy lives at data/enricher/profile.yaml (edited by the UI).
+roles: ["AI Engineer Intern", "Backend Intern", "ML Engineer Intern", "Software Engineer Intern"]
+keywords_include: ["LLM", "LangGraph", "LangChain", "Python", "AWS", "Kubernetes", "FastAPI", "RAG", "Backend"]
+keywords_exclude: ["Sales", "Marketing", "Unpaid", "Business Development", "HR", "Content Writer", "Graphic"]
+employment: ["internship"]
+work_mode: ["remote", "hybrid"]          # remote | hybrid | onsite
+locations_ok: ["India", "Remote"]
+company_types: ["startup", "scaleup", "established"]   # order = preference
+contact_targets:                          # who to email, by company type, ranked
+  startup:     ["founder", "cto", "eng_head"]
+  scaleup:     ["eng_head", "eng_manager", "tech_lead"]
+  established: ["eng_manager", "tech_lead"]
+max_contacts_per_company: 2
+include_no_opening_companies: true        # funded + stack-match startups without posted internships
+# Role slugs searched on Internshala/Naukri listing pages (logged-out). Empty -> derived from roles.
+board_roles: ["python-django", "machine-learning", "backend-development", "artificial-intelligence-ai", "software-development"]
+# Companies whose name contains one of these words are skipped at discovery (NGOs, colleges, staffing agencies).
+company_name_exclude: ["Foundation", "NGO", "Trust", "Institute", "University", "College", "School", "Placement", "Consultancy", "Consultants", "Staffing", "Recruitment", "Manpower"]

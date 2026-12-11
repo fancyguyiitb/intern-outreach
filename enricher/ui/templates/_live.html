@@ -1,0 +1,26 @@
+{% if budget_note %}<div class="banner">Budget cap hit: {{ budget_note }}. LLM stages pause until the cap allows.</div>{% endif %}
+{% if paused_all %}<div class="banner">All stages are paused.</div>{% endif %}
+{% for b, until in boards.items() if until %}<div class="banner">{{ b }} paused until {{ until }} (blocked or daily budget).</div>{% endfor %}
+<div class="grid">
+ <div class="card"><h2>Runner</h2>
+  <div>heartbeat: {% if heartbeat %}<span class="ok">{{ heartbeat }}</span>{% else %}<span class="bad">not running</span>{% endif %}</div>
+  <div class="muted">last CSV write: {{ last_csv or '-' }}</div>
+  <div class="muted">stats: {{ stats }}</div>
+ </div>
+ <div class="card"><h2>Companies</h2>
+  {% for k,v in companies.items() %}<span class="pill">{{ k }} {{ v }}</span> {% endfor %}
+  <div class="muted" style="margin-top:8px">people {{ people }} · openings {{ openings }}</div>
+ </div>
+ <div class="card"><h2>Contacts</h2>
+  {% for k,v in contacts.items() %}<span class="pill {{ 'ok' if k in ('ready','exported') else ('warn' if k=='parked' else '') }}">{{ k }} {{ v }}</span> {% endfor %}
+ </div>
+</div>
+<div class="card" style="margin-top:14px"><h2>Stages</h2>
+<table><tr><th>stage</th><th class="num">queued</th><th class="num">running</th><th class="num">failed (retry)</th><th class="num">done</th><th class="num">dead</th><th class="num">done / 1h</th><th></th></tr>
+{% for s in stages %}{% set c = counts.get(s, {}) %}
+<tr><td>{{ s }}</td><td class="num">{{ c.get('queued',0) }}</td><td class="num">{{ c.get('running',0) }}</td><td class="num">{{ c.get('failed',0) }}</td>
+<td class="num">{{ c.get('done',0) }}</td><td class="num {{ 'bad' if c.get('dead',0) else '' }}">{{ c.get('dead',0) }}</td><td class="num">{{ hourly.get(s,0) }}</td>
+<td>{% if paused_stages.get(s) %}<span class="warn">paused</span>{% endif %}</td></tr>
+{% endfor %}</table></div>
+{% if errors %}<div class="card" style="margin-top:14px"><h2>Recent errors</h2>
+<table>{% for e in errors %}<tr><td class="muted">#{{ e.id }}</td><td>{{ e.stage }}</td><td>{{ e.entity_type }}:{{ e.entity_id }}</td><td><span class="pill">{{ e.status }} x{{ e.attempts }}</span></td><td style="font-family:monospace;font-size:12px">{{ (e.last_error or '').splitlines()[0][:140] }}</td></tr>{% endfor %}</table></div>{% endif %}

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Contact Enricher</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://unpkg.com/htmx.org@1.9.12"></script>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+<style>
+ :root{--bg:#0f1115;--card:#171a21;--line:#262b36;--text:#e6e8ee;--muted:#8b93a7;--acc:#5aa9ff;--ok:#39c47a;--warn:#f0b24a;--bad:#f06060}
+ *{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+ header{display:flex;gap:18px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--card)}
+ header b{color:var(--acc)}header a{color:var(--muted);text-decoration:none}header a.on,header a:hover{color:var(--text)}
+ main{padding:18px;max-width:1300px;margin:0 auto}
+ .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+ .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+ h2{font-size:15px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+ th{color:var(--muted);font-weight:500}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+ .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.muted{color:var(--muted)}
+ .pill{display:inline-block;padding:1px 8px;border-radius:999px;background:#222838;font-size:12px}
+ button,.btn{background:#222838;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 11px;cursor:pointer;font-size:13px}
+ button:hover{border-color:var(--acc)}button.primary{background:var(--acc);color:#061018;border-color:var(--acc)}
+ input[type=text],input[type=number],textarea,select{width:100%;background:#0f1218;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:7px 9px;font:inherit}
+ textarea{min-height:60px}label{display:block;margin:10px 0 4px;color:var(--muted);font-size:12px}
+ ul.sortable{list-style:none;padding:0;margin:0}ul.sortable li{padding:7px 10px;margin:4px 0;background:#222838;border:1px solid var(--line);border-radius:7px;cursor:grab}
+ .banner{padding:10px 14px;border-radius:8px;margin-bottom:14px;background:#2a2410;border:1px solid #5a4a16;color:#f6d98a}
+ .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}form.inline{display:inline}
+ a{color:var(--acc)}small{color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+ <b>Contact Enricher</b>
+ <a href="/" class="{{ 'on' if active=='live' else '' }}">Live</a>
+ <a href="/profile" class="{{ 'on' if active=='profile' else '' }}">Profile</a>
+ <a href="/run" class="{{ 'on' if active=='run' else '' }}">Run</a>
+ <a href="/review" class="{{ 'on' if active=='review' else '' }}">Review</a>
+ <a href="/budget" class="{{ 'on' if active=='budget' else '' }}">Budget</a>
+ <span style="margin-left:auto" class="muted">{{ settings.data_dir }}</span>
+</header>
+<main>{% block body %}{% endblock %}</main>
+</body>
+</html>

@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% set active='profile' %}
+{% block body %}
+{% if loaded %}<div class="banner">{{ loaded }}</div>{% endif %}
+<form method="post" action="/profile" id="pf">
+<div class="grid">
+ <div class="card"><h2>Roles & keywords</h2>
+  <label>Roles (comma-separated)</label><textarea name="roles">{{ p.roles|join(', ') }}</textarea>
+  <label>Keywords include</label><textarea name="keywords_include">{{ p.keywords_include|join(', ') }}</textarea>
+  <label>Keywords exclude</label><textarea name="keywords_exclude">{{ p.keywords_exclude|join(', ') }}</textarea>
+  <label>Job-board role slugs (Internshala/Naukri listing pages)</label><textarea name="board_roles">{{ p.board_roles|join(', ') }}</textarea>
+  <label>Skip companies whose name contains</label><textarea name="company_name_exclude">{{ p.company_name_exclude|join(', ') }}</textarea>
+ </div>
+ <div class="card"><h2>Where & how</h2>
+  <label>Employment</label><input type="text" name="employment" value="{{ p.employment|join(', ') }}">
+  <label>Work mode (remote, hybrid, onsite)</label><input type="text" name="work_mode" value="{{ p.work_mode|join(', ') }}">
+  <label>Locations ok</label><input type="text" name="locations_ok" value="{{ p.locations_ok|join(', ') }}">
+  <label>Max contacts per company</label><input type="number" name="max_contacts_per_company" value="{{ p.max_contacts_per_company }}" min="1" max="5">
+  <label><input type="checkbox" name="include_no_opening_companies" {{ 'checked' if p.include_no_opening_companies }}> include funded, stack-matching companies without a posted internship</label>
+ </div>
+ <div class="card"><h2>Company type preference (drag to order)</h2>
+  <ul class="sortable" id="types">{% for t in p.company_types %}<li data-v="{{ t }}">{{ t }}</li>{% endfor %}</ul>
+  <input type="hidden" name="company_types" id="company_types" value="{{ p.company_types|join(',') }}">
+  <small>Top = preferred. Remove a type by deleting it from the hidden list after saving, or edit data/enricher/profile.yaml.</small>
+ </div>
+ {% for t in ['startup','scaleup','established'] %}
+ <div class="card"><h2>Who to email at a {{ t }} (drag to rank)</h2>
+  <ul class="sortable targets" id="tg_{{ t }}">{% for b in p.contact_targets.get(t, []) %}<li data-v="{{ b }}">{{ b }}</li>{% endfor %}</ul>
+  <input type="hidden" name="targets_{{ t }}" id="targets_{{ t }}" value="{{ p.contact_targets.get(t, [])|join(',') }}">
+  <div class="row" style="margin-top:8px">{% for b in buckets %}{% if b not in p.contact_targets.get(t, []) %}<button type="button" onclick="addTo('tg_{{ t }}','{{ b }}')">+ {{ b }}</button>{% endif %}{% endfor %}</div>
+ </div>
+ {% endfor %}
+</div>
+<div class="row" style="margin-top:14px">
+ <button class="primary" type="submit">Save profile</button>
+ <span class="muted">writes {{ settings.profile_path }}</span>
+</div>
+</form>
+<div class="card" style="margin-top:14px"><h2>Presets</h2>
+ <div class="row">
+  <form method="post" action="/profile/preset/save" onsubmit="copyInto(this)" class="row"><input type="text" name="preset_name" placeholder="AI Eng – startups – remote" style="width:260px" required><button type="submit">Save current form as preset</button></form>
+  {% if presets %}<form method="post" action="/profile/preset/load" class="row"><select name="name" style="width:220px">{% for x in presets %}<option>{{ x }}</option>{% endfor %}</select><button type="submit">Load preset</button></form>{% endif %}
+ </div>
+</div>
+<script>
+ function sync(ul){const inp=document.getElementById(ul.id==='types'?'company_types':ul.id.replace('tg_','targets_'));inp.value=[...ul.querySelectorAll('li')].map(l=>l.dataset.v).join(',')}
+ document.querySelectorAll('ul.sortable').forEach(ul=>{new Sortable(ul,{animation:120,onEnd:()=>sync(ul)});ul.addEventListener('dblclick',e=>{if(e.target.tagName==='LI'){e.target.remove();sync(ul)}})});
+ function addTo(id,v){const ul=document.getElementById(id);if([...ul.querySelectorAll('li')].some(l=>l.dataset.v===v))return;const li=document.createElement('li');li.dataset.v=v;li.textContent=v;ul.appendChild(li);sync(ul)}
+ function copyInto(f){const pf=document.getElementById('pf');new FormData(pf).forEach((v,k)=>{if(f.querySelector(`[name="${k}"]`))return;const h=document.createElement('input');h.type='hidden';h.name=k;h.value=v;f.appendChild(h)})}
+</script>
+<small>Double-click an item to remove it.</small>
+{% endblock %}

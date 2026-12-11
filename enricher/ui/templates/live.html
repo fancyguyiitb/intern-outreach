@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% set active='live' %}
+{% block body %}
+<div id="live" hx-get="/partials/live" hx-trigger="every 5s" hx-swap="innerHTML">{% include "_live.html" %}</div>
+{% endblock %}

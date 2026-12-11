@@ -1,0 +1,78 @@
+# Created September, 01, 2006.
+# Author: Jai P Sharma
+# Email : jai.sharma[at]naukri.com
+# Edited : Feb 10, 2022
+# Edited : Mar 04, 2022 (sitemaps added)
+# Edited : Apr 25, 2023 (Block ChatGPT)
+# Edited : May 15, 2023 (Add webstories sitemap)
+# Edited : Jun 7, 2023 (Added 3 recruiter url's)
+# Edited : Sept 22, 2023 (Block GPTBot)
+# Edited : Dec 22, 2023 (Block Google-Extended)
+# Edited : Mar 27, 2024 (Code360)
+# Edited : Jun 13, 2024 (Code360 URL block introduction)
+# Edited : Sep 16, 2024 (Code360-skills URL block introduction, Code360 URL block removed from robots)
+# Edited : Sep 17, 2024 (Code360 URL block removed from robots)
+# Edited : Oct 28, 2024 (Block PerplexityBot)
+# Edited : Aug 14, 2025 (Updated artificial intelligence crawlers SR-6889507)
+# Edited : May 13, 2026 (Updated artificial intelligence crawlers SR-8280661)
+
+# Block AI training crawlers across the entire website
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+# AI crawlers — existing access rules
+User-agent: Claude-User
+User-agent: Claude-SearchBot
+User-agent: meta-externalagent
+User-agent: OAI-SearchBot
+User-agent: PerplexityBot
+User-agent: CCBot
+User-agent: Perplexity-User
+User-agent: DuckAssistBot
+User-agent: Bytespider
+User-agent: ChatGPT-User
+Disallow: /
+Allow: /blog/
+Allow: /campus/career-guidance/
+Allow: /code360/
+Allow: /career-advice/
+Allow: /recruit/
+Allow: /resume-maker
+Allow: /naukri-talent-cloud
+Allow: /naukri360
+Allow: /naukri360/
+
+User-agent: *
+
+Disallow:/advertiser/
+Disallow:/preview/
+Disallow:/photo/
+Disallow:/Photo/
+Disallow:/profilePic/
+Disallow:/manager/checkEmail.php
+Disallow:/ni/manager/Check/email
+Disallow:/gpw/
+Disallow:/jg/
+Disallow:/lls/tm/
+Disallow:/alljobs/job/
+Disallow:/om.php
+Disallow:/j2.php
+Disallow:/recruiters/open-jobs-*
+Disallow:/recruiters/closed-jobs-*
+Disallow:/recruiters/follow-with-count-*
+Disallow:/recruiters/unfollow-with-count-*
+Disallow:/recruiters/rp-follower-count-*
+Disallow:/code360-staging
+Disallow:/code360-staging/
+Disallow:/code360-staging/*
+Disallow:/skill360-staging
+Disallow:/skill360-staging/
+Disallow:/skill360-staging/*
+Disallow:/skill360
+Disallow:/skill360/
+Disallow:/skill360/*
+
+Sitemap: https://www.naukri.com/sitemap/sitemap.xml

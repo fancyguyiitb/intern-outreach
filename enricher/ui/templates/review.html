@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% set active='review' %}
+{% block body %}
+<div class="row" style="margin-bottom:12px">
+ {% for s in ['ready','parked','candidate','invalid','suppressed'] %}<a class="btn" href="/review?state={{ s }}&q={{ q }}" style="{{ 'border-color:var(--acc)' if s==state }}">{{ s }}</a>{% endfor %}
+ <form method="get" action="/review" class="row"><input type="hidden" name="state" value="{{ state }}"><input type="text" name="q" value="{{ q }}" placeholder="search email / company / name" style="width:260px"><button>Search</button></form>
+ <form method="post" action="/review/export-now" class="inline"><button class="primary">Write CSVs now</button></form>
+ <span class="muted">{{ total }} rows · <a href="file:///{{ settings.connections_csv }}">connections.csv</a></span>
+</div>
+<div class="card">
+<table><tr><th>prio</th><th>person</th><th>email</th><th>company</th><th>verify</th><th>evidence</th><th></th></tr>
+{% for r in rows %}
+<tr>
+ <td class="num">{{ '%.2f'|format(r.priority) if r.priority is not none else '-' }}</td>
+ <td>{{ r.full_name or '(generic)' }}<br><small>{{ r.person_title or '' }} {% if r.role_bucket %}<span class="pill">{{ r.role_bucket }}</span>{% endif %}</small></td>
+ <td style="font-family:monospace">{{ r.email }}<br><small>{{ r.origin }}{% if r.pattern %} · {{ r.pattern }}{% endif %}</small></td>
+ <td>{{ r.company }}<br><small>{{ r.cdomain }} · {{ r.company_type }} · {{ '%.2f'|format(r.company_score or 0) }}</small></td>
+ <td><span class="{{ 'ok' if r.verify_result=='valid' else ('bad' if r.verify_result=='invalid' else 'warn') }}">{{ r.verify_result or r.state }}</span><br><small>{{ (r.verify_detail or '')[:60] }}</small></td>
+ <td>{% if r.person_source_url %}<a href="{{ r.person_source_url }}" target="_blank" rel="noopener">person</a>{% endif %} {% if r.origin_url %}<a href="{{ r.origin_url }}" target="_blank" rel="noopener">email</a>{% endif %}</td>
+ <td class="row">
+  {% if r.state in ('ready','parked','exported') %}<form class="inline" method="post" action="/review/reverify/{{ r.id }}"><input type="hidden" name="state" value="{{ state }}"><button>re-verify</button></form>{% endif %}
+  {% if r.state != 'suppressed' %}<form class="inline" method="post" action="/review/suppress/{{ r.id }}"><input type="hidden" name="state" value="{{ state }}"><button>suppress</button></form>{% endif %}
+ </td>
+</tr>
+{% endfor %}
+</table>
+{% if total > per %}<div class="row" style="margin-top:10px">{% if page > 1 %}<a class="btn" href="/review?state={{ state }}&q={{ q }}&page={{ page-1 }}">prev</a>{% endif %}<span class="muted">page {{ page }}</span>{% if page*per < total %}<a class="btn" href="/review?state={{ state }}&q={{ q }}&page={{ page+1 }}">next</a>{% endif %}</div>{% endif %}
+</div>
+{% endblock %}

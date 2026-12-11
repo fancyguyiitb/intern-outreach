@@ -271,3 +271,20 @@ Learned answers, application history and the browser profile (cookies, board log
 
 No LinkedIn scraping. Public pages, public GitHub profiles, public job boards and filings only.
 EU contacts are personal data under GDPR. Keep outreach one-to-one and relevant, and remove anyone who asks.
+
+## Contact Enricher (new, branch `feat/contact-enricher`)
+
+`enricher/` finds **Indian** companies hiring for my roles (Internshala/Naukri listings, Entrackr/Inc42 funding
+news, YC, HN), picks the right person to email (founder/CTO/eng head by company type), guesses and **proves** the
+email address (MX + SMTP RCPT probe, catch-all aware) and writes only proven contacts to its own CSVs. It never
+touches `sheets/` or `data/outreach.db` (read-only dedupe/feedback) and has its own venv, DB and port.
+
+```
+enricher.bat preflight          port-25 test + calibration -> smtp / no_smtp mode
+enricher.bat profile build      resume.pdf -> skills profile
+enricher.bat run --ui           pipeline + http://127.0.0.1:8775
+enricher.bat status | budget | export | pause | resume
+```
+Outputs: `data/enricher/connections.csv` (everything, with proof) and `data/enricher/connections_ready.csv`
+(emailer format: Name, Company, Email, Status). Plan: `PLAN.md`; docs: `docs/enricher/` (sources, decisions, flows, ops).
+Tests: `.venv\Scripts\python -m pytest`.

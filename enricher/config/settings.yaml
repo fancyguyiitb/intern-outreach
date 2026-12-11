@@ -1,0 +1,126 @@
+# Contact Enricher defaults. Do not put personal values here: override anything in
+# data/enricher/settings.local.yaml (git-ignored), which is deep-merged over this file.
+# Phase 0 (`enricher preflight`) writes smtp.mode into that local file.
+
+concurrency:
+  discover: 2
+  resolve_domain: 6
+  openings: 6
+  classify: 4          # bounded by OpenAI rate limits
+  people: 4
+  patterns: 6
+  verify: 3            # plus the per-MX lock below: one connection per mail server at a time
+  export: 2
+
+fetch:
+  # {email} is replaced with GMAIL_ADDRESS from .env so site owners can reach me.
+  user_agent: "ContactEnricher/0.1 (+mailto:{email})"
+  per_host_interval_s: 3
+  per_host_max_concurrent: 2
+  timeout_s: 15
+  max_body_mb: 3        # HTML pages
+  api_max_body_mb: 20   # JSON from known ATS APIs (Ashby boards can be 10+ MB)
+  render_max_concurrent: 2
+  robots_cache_hours: 24
+  cache_max_body_kb: 512   # bodies above this are not kept for conditional GETs
+
+jobboards:
+  enabled: [internshala, naukri]
+  run_every_hours: 24
+  per_request_interval_s: 6
+  max_pages_per_role: 3
+  max_requests_per_day: 150
+  pause_on_block_hours: 24
+
+resolve:
+  clearbit_enabled: true
+  clearbit_min_name_score: 90
+  homepage_min_name_score: 80
+  guess_tlds: [com, in, ai, io, co, co.in, tech, app]
+
+smtp:
+  mode: smtp            # smtp | no_smtp  (set by `enricher preflight`)
+  helo_name: ""         # empty -> this machine's host name (honest identity)
+  mail_from: ""         # empty -> GMAIL_ADDRESS from .env (an address I own)
+  timeout_s: 20
+  max_probes_per_hour: 120
+  max_probes_per_domain_per_hour: 10
+  max_candidates_per_person: 3
+  greylist_retry_min: 15
+  provider_block_streak: 3
+  provider_block_pause_hours: 6
+
+budgets:
+  openai_monthly_usd: 4.00
+  brave_monthly_queries: 1000
+  hunter_monthly_credits: 50
+  daily_multiplier: 1.5       # daily soft cap = monthly / days-in-month * this
+
+llm:
+  # Checked on developers.openai.com/api/docs/pricing on 2026-12-11 (see docs/enricher/sources.md).
+  # gpt-5-nano / gpt-5-mini still answer on the API but are no longer priced on that page, so the
+  # verified gpt-5.4 models are the defaults. Switch back in settings.local.yaml if you prefer.
+  default_model: gpt-5.4-nano
+  escalation_model: gpt-5.4-mini
+  profile_model: gpt-5.4-mini
+  reasoning_effort: none      # gpt-5.4 models: none|low|...; gpt-5 models: minimal. Rejected values fall back automatically.
+  max_input_tokens: 3000
+  max_output_tokens: 1500
+  use_batch_api: false
+  prices_per_1m:
+    gpt-5.4-nano: {input: 0.20, output: 1.25}
+    gpt-5.4-mini: {input: 0.75, output: 4.50}
+    gpt-5.6-luna: {input: 0.20, output: 1.20}
+    gpt-5.1:      {input: 1.25, output: 10.00}
+    # unverified (not on the pricing page any more): the plan's Dec-2026 numbers, kept conservative
+    gpt-5-nano:   {input: 0.20, output: 1.25}
+    gpt-5-mini:   {input: 0.75, output: 4.50}
+
+scoring:
+  min_company_score: 0.45
+  reverify_days: 30
+  allow_catchall_with_strong_pattern: false   # must stay false (see PLAN §8)
+  guess_generic_hiring_addresses: false
+  weights:                 # company_score
+    type_preference: 0.30
+    funding_recency: 0.15
+    stack_overlap: 0.20
+    remote_intern: 0.15
+    best_role_match: 0.20
+  priority_weights:        # contact priority
+    company_score: 0.35
+    best_role_match: 0.25
+    contact_fit: 0.25
+    email_confidence: 0.15
+
+recrawl:
+  openings_days: 7
+  funding_news_days: 7
+  yc_days: 7
+  hn_days: 7
+  seed_days: 30
+
+export:
+  csv_every_min: 15
+  feedback_every_min: 30
+  dedupe_sheets: [sheets/Company_DB.csv, sheets/Startup_Contacts.csv]
+  tracker_db: data/outreach.db     # read-only: existing contacts + bounces/replies
+
+queue:
+  stale_minutes: 15
+  max_attempts: 5
+  backoff_minutes: [1, 5, 30, 120, 720]
+
+ui:
+  host: 127.0.0.1
+  port: 8775            # the tracker owns 8765
+
+sources:
+  seed_csv: sheets/Company_DB.csv            # my existing contact list (read-only)
+  seed_mapping: data/enricher/seed_mapping.yaml
+  seed_enqueue: false       # seed companies give pattern evidence only; flip to true to enrich them as well
+  funding_news: [entrackr, inc42]
+  funding_articles_per_run: 4
+  hn_months: 2
+  hn_max_llm_comments: 120
+  yc_min_batch_year: 2021

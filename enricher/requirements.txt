@@ -1,0 +1,29 @@
+# Contact Enricher dependencies. Install into the enricher's own venv:
+#   python -m venv .venv && .venv\Scripts\pip install -r enricher\requirements.txt
+#   .venv\Scripts\playwright install chromium
+httpx[http2]>=0.27
+aiosqlite>=0.20
+dnspython>=2.6
+aiosmtplib>=3.0
+pydantic>=2.7
+openai>=1.60
+langsmith>=0.3
+selectolax>=0.3
+trafilatura>=1.12
+tldextract>=5.1
+rapidfuzz>=3.9
+typer>=0.12
+fastapi>=0.115
+uvicorn>=0.30
+jinja2>=3.1
+python-multipart>=0.0.9
+playwright==1.65.3
+pyyaml>=6.0
+email-validator>=2.2
+python-dotenv>=1.0
+pypdf>=4.0
+# tests
+pytest>=8
+pytest-asyncio>=0.24
+respx>=0.21
+aiosmtpd>=1.4

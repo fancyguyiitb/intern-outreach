@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% set active='run' %}
+{% block body %}
+<div class="grid">
+ <div class="card"><h2>All stages</h2>
+  <div class="row">
+   {% if paused_all %}<form class="inline" method="post" action="/control/resume/all"><button class="primary">Resume all</button></form>
+   {% else %}<form class="inline" method="post" action="/control/pause/all"><button>Pause all</button></form>{% endif %}
+   <form class="inline" method="post" action="/control/retry-dead"><button>Re-queue dead jobs</button></form>
+  </div>
+  <p class="muted">Pause stops claiming new jobs within ~2 s; running jobs finish. Start/stop the process itself with <code>enricher.bat run</code>.</p>
+  <div>runner heartbeat: {% if heartbeat %}<span class="ok">{{ heartbeat }}</span>{% else %}<span class="bad">not running</span>{% endif %}</div>
+ </div>
+ <div class="card"><h2>Discover now</h2>
+  <div class="row">{% for s in ['seed_csv','internshala','naukri','funding_news','yc','hn_hiring'] %}<form class="inline" method="post" action="/control/discover/{{ s }}"><button>{{ s }}</button></form>{% endfor %}</div>
+  <p class="muted">Queues one discover job; job boards still obey their daily budgets.</p>
+ </div>
+</div>
+<div class="card" style="margin-top:14px"><h2>Per stage</h2>
+<table><tr><th>stage</th><th class="num">workers</th><th class="num">queued</th><th class="num">running</th><th class="num">dead</th><th>state</th><th></th></tr>
+{% for s in stages %}{% set c = counts.get(s, {}) %}
+<tr><td>{{ s }}</td><td class="num">{{ concurrency[s] }}</td><td class="num">{{ c.get('queued',0) }}</td><td class="num">{{ c.get('running',0) }}</td><td class="num">{{ c.get('dead',0) }}</td>
+<td>{% if paused_stages.get(s) %}<span class="warn">paused</span>{% else %}<span class="ok">active</span>{% endif %}</td>
+<td>{% if paused_stages.get(s) %}<form class="inline" method="post" action="/control/resume/{{ s }}"><button>resume</button></form>{% else %}<form class="inline" method="post" action="/control/pause/{{ s }}"><button>pause</button></form>{% endif %}</td></tr>
+{% endfor %}</table>
+<p class="muted">Worker counts come from <code>concurrency</code> in settings (override in data/enricher/settings.local.yaml; restart to apply).</p>
+</div>
+{% endblock %}
