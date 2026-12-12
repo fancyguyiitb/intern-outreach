@@ -29,6 +29,7 @@ if not exist "%PY%" python -m venv .venv || (echo Could not create .venv & pause
 "%PY%" -m pip install --upgrade pip >nul
 "%PY%" -m pip install -r requirements.txt -r enricher\requirements.txt || (echo pip install failed & pause & exit /b 1)
 "%PY%" -m playwright install chromium
+if exist "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" pull qwen2.5:3b
 echo === Setting up the UI (Node.js) ===
 where npm >nul 2>nul || (echo Node.js is required to build the UI: https://nodejs.org/ & pause & exit /b 1)
 pushd tracker\web
@@ -51,6 +52,16 @@ if not exist "tracker\web\out\index.html" (
   if not exist node_modules call npm install --no-fund --no-audit
   call npm run build || (popd & echo UI build failed & pause & exit /b 1)
   popd
+)
+
+rem the free fallback AI model (Ollama) must be up for when OpenAI times out or runs out of credit
+netstat -ano | findstr /r /c:":11434 .*LISTENING" >nul
+if errorlevel 1 (
+  if exist "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" (
+    start "" /b "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" serve >nul 2>nul
+  ) else (
+    echo Note: Ollama is not installed, so there is no free fallback when OpenAI is unavailable. https://ollama.com/download
+  )
 )
 
 rem already running? just open it

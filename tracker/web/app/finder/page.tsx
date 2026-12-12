@@ -182,6 +182,23 @@ export default function Finder() {
             )}
           </div>
 
+          {/* ------------------------------------------------------------ AI models */}
+          <div className="card">
+            <h2>AI models</h2>
+            <div className="sub">Tried in this order. If one times out, runs out of credit or hits the budget, the next one answers.</div>
+            {(ov.llm || []).map((m, i) => (
+              <div key={m.name} className="kv" style={{ gridTemplateColumns: "26px 1fr auto", alignItems: "center", marginBottom: 6 }}>
+                <span className="muted">{i + 1}.</span>
+                <div>
+                  <strong>{m.name}</strong> <span className="muted small">{m.model}{m.free ? " · free" : ""}</span>
+                  {m.down_until && <div className="small" style={{ color: "var(--warn)" }}>down until {new Date(m.down_until).toLocaleTimeString()}: {(m.down_reason || "").slice(0, 90)}</div>}
+                  {!m.enabled && <div className="small muted">off (no API key)</div>}
+                </div>
+                <span className="small muted">{num(m.calls_today)} calls today</span>
+              </div>
+            ))}
+          </div>
+
           {/* ------------------------------------------------------------ actions */}
           <div className="card">
             <h2>Actions</h2>

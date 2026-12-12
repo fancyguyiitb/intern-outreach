@@ -76,13 +76,79 @@ async def test_llm_cache_hit_avoids_second_paid_call(db, budget, settings):
 
 
 async def test_llm_respects_budget_before_calling(db, budget, settings):
+    from enricher.llm.client import LLMTransient
+
     await budget.record("openai", 1, settings.budgets.openai_monthly_usd, "x")
     llm = LLM(settings, db, budget)
     fake = _FakeClient()
     llm._client = fake
-    with pytest.raises(BudgetExceeded):
+    with pytest.raises(LLMTransient):          # cap reached and no other provider: retry later
         await llm.complete(CompanyClassification, system="s", user="u2", task="classify", version="1", stage="classify")
     assert fake.responses.calls == 0
+    assert await db.get_meta("llm:down:openai")   # every agent now skips OpenAI for a while
+
+
+def _cls(**kw):
+    base = dict(is_indian=True, india_evidence=["Pune"], company_type="startup", size_hint=None, funding_stage=None,
+                remote_friendly=None, takes_interns_signal=False, stack_tags=[], one_line="x", confidence=0.7)
+    base.update(kw)
+    return CompanyClassification(**base)
+
+
+async def test_failover_to_free_provider_and_shared_down_state(db, budget, settings, monkeypatch):
+    from enricher.config import LlmProvider
+    from enricher.llm.client import LLMResult, ProviderDown
+
+    settings.llm.providers = [LlmProvider(name="openai"), LlmProvider(name="ollama", base_url="http://x/v1", model="m")]
+    llm = LLM(settings, db, budget)
+    calls = {"openai": 0, "ollama": 0}
+
+    async def openai_down(schema, **kw):
+        calls["openai"] += 1
+        raise ProviderDown("openai", "out of credit: insufficient_quota", 360)
+
+    async def ollama_ok(prov, schema, **kw):
+        calls["ollama"] += 1
+        out = _cls(one_line="from ollama")
+        return out, LLMResult(out, "m", False, 1, 1, 0.0)
+
+    monkeypatch.setattr(llm, "_openai", openai_down)
+    monkeypatch.setattr(llm, "_compat_call", ollama_ok)
+    out, res = await llm.complete(CompanyClassification, system="s", user="a", task="classify", version="1", stage="classify")
+    assert out.one_line == "from ollama" and calls == {"openai": 1, "ollama": 1}
+    # a second agent (new LLM object, same DB) skips OpenAI without calling it
+    llm2 = LLM(settings, db, budget)
+    monkeypatch.setattr(llm2, "_openai", openai_down)
+    monkeypatch.setattr(llm2, "_compat_call", ollama_ok)
+    await llm2.complete(CompanyClassification, system="s", user="b", task="classify", version="1", stage="classify")
+    assert calls == {"openai": 1, "ollama": 2}
+
+
+async def test_per_task_routes_and_missing_keys(db, budget, settings, monkeypatch):
+    from enricher.config import LlmProvider
+    from enricher.llm.client import LLMResult
+
+    settings.llm.providers = [LlmProvider(name="openai"), LlmProvider(name="ollama", base_url="http://x/v1", model="m"),
+                              LlmProvider(name="groq", base_url="http://g/v1", model="g", api_key_env="NO_SUCH_KEY_XYZ", needs_key=True)]
+    settings.llm.routes = {"hn_post": ["groq", "ollama", "openai"]}
+    llm = LLM(settings, db, budget)
+    seen = []
+
+    async def compat(prov, schema, **kw):
+        seen.append(prov.name)
+        out = _cls()
+        return out, LLMResult(out, prov.model, False, 1, 1, 0.0)
+
+    async def openai(schema, **kw):
+        seen.append("openai")
+        out = _cls()
+        return out, LLMResult(out, "gpt", False, 1, 1, 0.0)
+
+    monkeypatch.setattr(llm, "_compat_call", compat)
+    monkeypatch.setattr(llm, "_openai", openai)
+    await llm.complete(CompanyClassification, system="s", user="a", task="hn_post", version="1", stage="discover")
+    await llm.complete(CompanyClassification, system="s", user="a", task="classify", version="1", stage="classify")
+    assert seen == ["ollama", "openai"]   # groq skipped (no key); hn_post routed to the free model first
 
 
 async def test_llm_repairs_once_after_schema_validation_error(db, budget, settings):

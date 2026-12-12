@@ -22,6 +22,7 @@ export interface FinderOverview {
   sources?: FinderSource[]; errors?: { id: number; stage: string; entity_type: string; entity_id: number; status: string; attempts: number; last_error: string; updated_at: string }[];
   sheet?: { path: string; rows: number; status: Record<string, number> };
   actions?: Record<string, string>;
+  llm?: { name: string; model: string; enabled: boolean; free: boolean; down_until: string | null; down_reason: string | null; calls_today: number }[];
 }
 export interface FinderContact {
   id: number; email: string; state: string; evidence_level: string | null; evidence_detail: string | null; canary: number | null;

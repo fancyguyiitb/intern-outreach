@@ -254,10 +254,28 @@ def overview() -> dict:
                 "brave_key": bool(os.getenv("BRAVE_API_KEY", "").strip()),
             },
             "sources": sources, "errors": errors, "sheet": sheet,
+            "llm": _llm_status(con, eff, day),
             "actions": {k: v[1] for k, v in ACTIONS.items()},
         }
     finally:
         con.close()
+
+
+def _llm_status(con, eff: dict, day: str) -> list[dict]:
+    """The failover chain: each provider, whether it is usable, down until when (and why), calls today."""
+    out = []
+    for p in (_get(eff, "llm.providers") or [{"name": "openai"}]):
+        name = p.get("name")
+        needs_key = bool(p.get("needs_key"))
+        has_key = not needs_key or bool(os.getenv(p.get("api_key_env") or "", "").strip())
+        until = _meta(con, f"llm:down:{name}")
+        down = bool(until and until > now_iso())
+        service = "openai" if name == "openai" else f"llm:{name}"
+        calls = con.execute("SELECT COUNT(*) FROM ledger WHERE service=? AND ts>=?", (service, day)).fetchone()[0]
+        out.append({"name": name, "model": p.get("model") or _get(eff, "llm.default_model"), "enabled": p.get("enabled", True) and has_key,
+                    "free": name != "openai", "down_until": until if down else None,
+                    "down_reason": _meta(con, f"llm:down_reason:{name}") if down else None, "calls_today": calls})
+    return out
 
 
 def _sheet_counts(eff: dict) -> dict:

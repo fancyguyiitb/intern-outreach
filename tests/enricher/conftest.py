@@ -27,6 +27,10 @@ def settings(tmp_path):
     s.sources.contacts_sheet = str(tmp_path / "Company_contacts.csv")
     s.sources.seed_csv = str(tmp_path / "Company_DB.csv")
     s.smtp.mode = "no_smtp"
+    from enricher.config import LlmProvider
+
+    s.llm.providers = [LlmProvider(name="openai")]   # tests never reach a real model (Ollama may be running)
+    s.llm.routes = {}
     return s
 
 

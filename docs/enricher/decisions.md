@@ -121,6 +121,14 @@ Dated 2026-12-11 unless noted.
     see them "already in the sender" and withdraw them). `wait_canary` / `withdrawn` rows are never sent (not `null`).
 41. **A second copy of the server never sends**: `TRACKER_NO_BACKGROUND=1` turns off Gmail auto-sync and the batch
     scheduler (used for testing next to a running app).
+42. **AI failover chain** (2026-12-13). The plan said "no local LLMs"; that is reversed for resilience. Every LLM call
+    goes through `llm.providers` in order: OpenAI (paid, budget-capped) then Ollama on this laptop (free, qwen2.5:3b,
+    2.1 GB of the RTX 3050's 4 GB). Timeouts/5xx mark a provider down for 5 min, out-of-credit / rejected key /
+    provider rate-limit for 6 h, our own $ cap for 1 h; the state is shared through `meta` so every agent skips it.
+    Any OpenAI-compatible free tier (Groq, Gemini, OpenRouter, ...) can be added with a key; `llm.routes` sends a
+    task to a different chain (e.g. cheap high-volume tasks to the free model first). Live check: classify 6.1 s,
+    people 2.6 s, opening match 2.4 s, all schema-valid; weaker judgment than OpenAI (it skipped one opening and
+    misread "remote"), so it stays the fallback. Tests pin the chain to OpenAI so they never call a real model.
 33. **HTTP/1.1 only.** httpx's HTTP/2 client raised `ProtocolError: SEND_SETTINGS in state CLOSED` under concurrent use.
 
 ## Preflight 2026-12-11T10:22:50+00:00

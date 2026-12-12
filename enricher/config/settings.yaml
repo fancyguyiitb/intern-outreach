@@ -69,6 +69,38 @@ llm:
   max_input_tokens: 3000
   max_output_tokens: 1500
   use_batch_api: false
+  # Failover chain. When a provider times out, is rate-limited, runs out of credit, rejects its key or hits our
+  # budget cap, every agent skips it for down_minutes_* and the next one answers (same schema, same validation).
+  providers:
+    - name: openai                      # paid primary (prices below, monthly cap in budgets)
+    - name: ollama                      # free, on this laptop (RTX 3050): `ollama pull qwen2.5:3b`
+      base_url: http://127.0.0.1:11434/v1
+      model: qwen2.5:3b
+      structured: json_schema
+      timeout_s: 240
+      max_concurrent: 1
+    # Free hosted tiers work the same way once you add a key to .env (all OpenAI-compatible). Check the model
+    # names and free-tier limits on the provider's site before enabling, e.g.:
+    # - name: groq
+    #   base_url: https://api.groq.com/openai/v1
+    #   model: <a model from console.groq.com/docs/models>
+    #   api_key_env: GROQ_API_KEY
+    #   needs_key: true
+    #   structured: json_object
+    # - name: gemini
+    #   base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    #   model: <a model from ai.google.dev>
+    #   api_key_env: GEMINI_API_KEY
+    #   needs_key: true
+    #   structured: json_object
+  # Per task (funding, opening_match, classify, people, job_list, hn_post, skills_profile): providers in order.
+  # Tasks not listed use the providers list above. Example: free model first for the cheap, high-volume tasks:
+  routes: {}
+  #   hn_post: [ollama, openai]
+  #   job_list: [ollama, openai]
+  down_minutes_transient: 5             # timeouts, 5xx, connection errors
+  down_minutes_quota: 360               # out of credit, key rejected, provider rate-limit
+  down_minutes_budget: 60               # our own OpenAI cap (re-checked hourly; daily cap resets at midnight UTC)
   prices_per_1m:
     gpt-5.4-nano: {input: 0.20, output: 1.25}
     gpt-5.4-mini: {input: 0.75, output: 4.50}

@@ -124,6 +124,27 @@ class Price(BaseModel):
     output: float
 
 
+class LlmProvider(BaseModel):
+    name: str
+    enabled: bool = True
+    base_url: str | None = None        # OpenAI-compatible endpoint; None for "openai" (the primary)
+    model: str | None = None
+    api_key_env: str | None = None     # env var holding the key; providers whose key is missing are skipped
+    structured: str = "json_schema"    # json_schema | json_object
+    timeout_s: float = 180
+    max_concurrent: int = 1            # per agent process (a laptop GPU serves one request at a time anyway)
+    needs_key: bool = False
+
+    def usable(self) -> bool:
+        import os
+
+        if self.name == "openai":
+            return True
+        if not self.base_url or not self.model:
+            return False
+        return not self.needs_key or bool(os.getenv(self.api_key_env or "", "").strip())
+
+
 class LlmCfg(BaseModel):
     default_model: str = "gpt-5.4-nano"
     escalation_model: str = "gpt-5.4-mini"
@@ -133,6 +154,14 @@ class LlmCfg(BaseModel):
     max_output_tokens: int = 1500
     use_batch_api: bool = False
     prices_per_1m: dict[str, Price] = {}
+    providers: list[LlmProvider] = [LlmProvider(name="openai")]
+    routes: dict[str, list[str]] = {}   # task -> provider names in order; missing task = providers order
+    down_minutes_transient: float = 5
+    down_minutes_quota: float = 360
+    down_minutes_budget: float = 60
+
+    def provider(self, name: str) -> LlmProvider | None:
+        return next((p for p in self.providers if p.name == name), None)
 
 
 class ScoreWeights(BaseModel):
