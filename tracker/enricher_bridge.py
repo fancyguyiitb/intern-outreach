@@ -104,7 +104,7 @@ EDITABLE = {
     "search.queries_per_company": (int, 0, 6),
     "search.provider": (str, None, None),
     "people.max_pages_per_company": (int, 1, 30),
-    "proof.min_examples": (int, 2, 10),
+    "proof.min_examples": (int, 1, 10),
     "proof.canary": (bool, None, None),
     "smtp.mode": (str, None, None),
     "jobboards.enabled": (list, None, None),

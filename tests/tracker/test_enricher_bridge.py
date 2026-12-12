@@ -92,7 +92,7 @@ def test_settings_are_validated_and_saved_locally(finder):
     assert out["search.max_queries_per_day"] == 450 and out["concurrency.people"] == 6 and out["ui.autostart_pipeline"] is True
     saved = yaml.safe_load(fb.LOCAL_SETTINGS.read_text(encoding="utf-8"))
     assert saved["search"]["max_queries_per_day"] == 450 and saved["concurrency"]["people"] == 6
-    for bad in ({"budgets.openai_monthly_usd": 9999}, {"smtp.mode": "always"}, {"llm.default_model": "x"}, {"search.brave_daily_max": 500}):
+    for bad in ({"budgets.openai_monthly_usd": 9999}, {"smtp.mode": "always"}, {"llm.default_model": "x"}, {"search.brave_daily_max": 500}, {"proof.min_examples": 0}):
         with pytest.raises(ValueError):
             fb.save_settings(bad)
 

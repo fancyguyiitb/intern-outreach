@@ -221,7 +221,7 @@ _NOT_A_NAME = frozenset(
     "academy university college school institute private limited ltd pvt inc llp corporate corporation business "
     "developer developers engineer engineers backend frontend fullstack full stack software web mobile android ios devops qa "
     "tester designer analyst consultant specialist scientist coordinator representative trainee writer accountant "
-    "recruiter recruiters executive executives sde sre ceo cto coo cfo cpo cio cmo chro md vp evp svp avp".split()
+    "recruiter recruiters executive executives sde sre human resources resource time collection collections ceo cto coo cfo cpo cio cmo chro md vp evp svp avp".split()
 )
 
 
