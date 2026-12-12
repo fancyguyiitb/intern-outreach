@@ -80,7 +80,7 @@ async def run_preflight(settings: Settings, db: Database, calibration_path: Path
         rep.port25[prov] = (ok, f"{mx.primary}: {msg}")
     if not rep.port25_open:
         rep.mode = "no_smtp"
-        rep.notes.append("Port 25 is blocked from this network: only published and Hunter-verified addresses can become ready.")
+        rep.notes.append("Port 25 is blocked from this network (usually the ISP / mobile carrier): no SMTP proof here. Contacts are judged by the proof ladder (L1 published, L2 delivered, L3 format proven); `auto` mode starts SMTP checks by itself on a network where port 25 works.")
     else:
         rep.mode = "smtp"
 

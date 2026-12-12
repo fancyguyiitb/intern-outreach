@@ -19,11 +19,12 @@ URL = "https://api.search.brave.com/res/v1/web/search"
 class BraveSearch(SearchProvider):
     name = "brave"
 
-    def __init__(self, budget: Budget, denylist: Denylist, db: Database, api_key: str | None = None):
+    def __init__(self, budget: Budget, denylist: Denylist, db: Database, api_key: str | None = None, daily_max: int | None = None):
         self.key = api_key or os.getenv("BRAVE_API_KEY", "").strip()
         self.budget = budget
         self.denylist = denylist
         self.db = db
+        self.daily_max = daily_max
         self.client = httpx.AsyncClient(timeout=15, headers={"Accept": "application/json", "X-Subscription-Token": self.key})
         import asyncio
 
@@ -34,11 +35,23 @@ class BraveSearch(SearchProvider):
     def configured(self) -> bool:
         return bool(self.key)
 
+    async def available(self, stage: str | None = None) -> bool:
+        if not self.key:
+            return False
+        st = await self.budget.status("brave")
+        if st.month_used + 1 > st.month_cap:
+            return False
+        if self.daily_max is not None and st.day_used + 1 > self.daily_max:
+            return False
+        return st.day_used + 1 <= st.day_cap
+
     async def search(self, query: str, *, count: int = 5, stage: str = "") -> list[SearchHit]:
         if not self.key:
             return []
         if forbids_linkedin(query):
             raise ValueError("LinkedIn queries are banned (PLAN §0.4)")
+        if not await self.available(stage):
+            return []
         try:
             await self.budget.check("brave", 1)
         except BudgetExceeded as exc:

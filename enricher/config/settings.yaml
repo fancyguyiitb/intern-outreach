@@ -54,7 +54,7 @@ smtp:
 
 budgets:
   openai_monthly_usd: 50.00
-  brave_monthly_queries: 1000
+  brave_monthly_queries: 900    # Brave: $5 free credit/month at $5 per 1,000 requests (plans page, 2026-12-12) -> stay under it
   hunter_monthly_credits: 50
   daily_multiplier: 1.5       # daily soft cap = monthly / days-in-month * this
 
@@ -131,11 +131,13 @@ sources:
 
 search:
   provider: ddg          # ddg (html.duckduckgo.com, robots allows; no key) | brave (BRAVE_API_KEY) | none
-  per_request_interval_s: 8
-  max_queries_per_day: 250
+  per_request_interval_s: 6
+  max_queries_per_day: 500     # self-imposed; DuckDuckGo publishes no limit. Timeouts slow us down, a block pauses 12 h
+  brave_fallback: true         # Brave Search API only when DuckDuckGo is out (cap/paused) or found nothing, people stage only
+  brave_daily_max: 30          # "sparingly"
   pause_on_block_hours: 12
   queries_per_company: 2
-  resolve_daily_share: 80   # of max_queries_per_day, usable by domain resolution
+  resolve_daily_share: 150   # of max_queries_per_day, usable by domain resolution
   people_search_below: 5    # search for people only if the company's own site gave fewer than this
 
 proof:
@@ -146,7 +148,7 @@ proof:
   canary: true             # one address per not-yet-confirmed domain first; the rest wait in the sheet
 
 people:
-  max_pages_per_company: 8
+  max_pages_per_company: 10
   max_per_company: 25
 
 agents:

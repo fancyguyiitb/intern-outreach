@@ -93,9 +93,30 @@ Dated 2026-12-11 unless noted.
     few extra leaders per company at best: most hits are LinkedIn pages, which are dropped.
 35. **Titles that belong elsewhere are rejected** (`extract.names.title_elsewhere`): investors, board members and other
     companies' executives listed on team pages ("Salesforce CEO", "CEO of Zerodha", "ex-CEO", "Managing Director, <fund>").
+36. **More search without scraping Google** (2026-12-12). DuckDuckGo cap raised to 500/day at 1 query per 6 s (our own
+    limit; timeouts widen the interval, a block pauses 12 h). Brave Search API as a fallback only when DuckDuckGo is out or
+    found nothing, people stage only, max 30/day and 900/month, inside Brave's $5 monthly free credit ($5 per 1,000 requests,
+    plans page checked 2026-12-12; a card is required to subscribe). Common Crawl's URL index adds team/leadership pages
+    without spending searches, but measured coverage of these companies is thin and its server often answers 502/504, so it
+    is one bounded attempt (25 s) per domain, retried after 3 days.
+    Not done: scraping Google with CAPTCHA solving. Google's robots.txt disallows /search for all bots and solving its
+    CAPTCHAs is circumventing an anti-bot control (PLAN §0.4). Google's official Custom Search JSON API is closed to new
+    customers and is discontinued on 2027-01-01 (developers.google.com, checked 2026-12-12).
+37. **Port 25 is blocked by the carrier, not the laptop** (2026-12-12, on the mobile hotspot): the same test host answered on
+    587, 2525 and 443 but not 25; no outbound firewall rule; only Windows Defender installed. SMTP proof therefore needs a
+    machine on a network that allows outbound 25 (a VPS); `smtp.mode: auto` starts probing by itself wherever 25 works.
 33. **HTTP/1.1 only.** httpx's HTTP/2 client raised `ProtocolError: SEND_SETTINGS in state CLOSED` under concurrent use.
 
 ## Preflight 2026-12-11T10:22:50+00:00
+
+- Verification mode chosen: **no_smtp**
+- Port 25: google: closed; microsoft: closed; zoho: closed
+- Calibration: 0/0 real addresses confirmed on non-catch-all domains, 0 real on catch-all domains, 0/0 fakes wrongly marked valid.
+- Results: {}; providers: {}
+- Note: Port 25 is blocked from this network: only published and Hunter-verified addresses can become ready.
+- Note: No calibration list at C:\Users\techn\Downloads\Intern Shit\projects\dev\intern-outreach\data\enricher\calibration.csv (columns: email,expected). Skipped accuracy check.
+
+## Preflight 2026-12-12T16:32:23+00:00
 
 - Verification mode chosen: **no_smtp**
 - Port 25: google: closed; microsoft: closed; zoho: closed

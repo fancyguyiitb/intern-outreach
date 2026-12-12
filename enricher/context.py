@@ -106,6 +106,11 @@ async def build_context(settings: Settings | None = None) -> Context:
         from .search.ddg import DDGSearch
 
         search = DDGSearch(settings, fetcher, db, denylist)
+        if settings.search.brave_fallback and os.getenv("BRAVE_API_KEY", "").strip():
+            from .search.base import FallbackSearch
+            from .search.brave import BraveSearch
+
+            search = FallbackSearch(search, BraveSearch(budget, denylist, db, daily_max=settings.search.brave_daily_max))
     prober = SmtpProber(settings, db)
     verifier = VerifyEngine(settings, db, prober)
     hunter = Hunter(budget)

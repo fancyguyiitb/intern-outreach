@@ -114,7 +114,7 @@ class SmtpCfg(BaseModel):
 
 class BudgetsCfg(BaseModel):
     openai_monthly_usd: float = 50.0
-    brave_monthly_queries: int = 1000
+    brave_monthly_queries: int = 900
     hunter_monthly_credits: int = 50
     daily_multiplier: float = 1.5
 
@@ -189,11 +189,13 @@ class SourcesCfg(BaseModel):
 
 class SearchCfg(BaseModel):
     provider: str = "ddg"
-    per_request_interval_s: float = 8
-    max_queries_per_day: int = 250
+    per_request_interval_s: float = 6
+    max_queries_per_day: int = 500
+    brave_fallback: bool = True
+    brave_daily_max: int = 30
     pause_on_block_hours: int = 12
     queries_per_company: int = 2
-    resolve_daily_share: int = 80
+    resolve_daily_share: int = 150
     people_search_below: int = 5
 
 
@@ -206,7 +208,7 @@ class ProofCfg(BaseModel):
 
 
 class PeopleCfg(BaseModel):
-    max_pages_per_company: int = 8
+    max_pages_per_company: int = 10
     max_per_company: int = 25
 
 

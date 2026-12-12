@@ -96,7 +96,8 @@ def preflight(calibration: Optional[Path] = typer.Option(None, help="CSV with co
             for n in rep.notes:
                 typer.echo(f"NOTE: {n}")
             docs = persist(ctx.settings, rep)
-            typer.echo(f"\nMode written: smtp.mode = {rep.mode}  ({ctx.settings.local_settings_path}); numbers appended to {docs}")
+            typer.echo(f"\nPort 25 here: {'usable' if rep.mode == 'smtp' else 'blocked'}. smtp.mode stays 'auto' ({ctx.settings.local_settings_path}): "
+                       f"SMTP checks start by themselves whenever port 25 works. Numbers appended to {docs}")
         finally:
             await ctx.aclose()
 
@@ -288,7 +289,7 @@ def status():
 
 @app.command()
 def budget():
-    """Spend vs caps for OpenAI, Brave and Hunter this month."""
+    """Spend vs caps this month: OpenAI ($), Brave (free-credit queries), DuckDuckGo queries today."""
 
     async def go():
         from .budget import Budget
@@ -300,6 +301,8 @@ def budget():
             b = Budget(db, s)
             for st in await b.all_status():
                 typer.echo(f"{st.service:7} month {st.month_used:.4g}/{st.month_cap:g} {st.unit:8} today {st.day_used:.4g}/{st.day_cap:.3g}  {'BLOCKED' if st.blocked else ''}")
+            ddg = await db.scalar("SELECT COUNT(*) FROM ledger WHERE service='ddg' AND ts>=?", (Budget._day_start(),), 0)
+            typer.echo(f"ddg     today {ddg}/{s.search.max_queries_per_day} queries (self-imposed cap)")
             for row in await b.spend_by_stage("openai"):
                 typer.echo(f"  openai {row['stage'] or '-':14} calls={row['calls']:5} tokens={int(row['units'] or 0):9} ${row['cost'] or 0:.4f}")
             note = await db.get_meta("control:budget_note")

@@ -93,7 +93,10 @@ class DDGSearch(SearchProvider):
             await self._pause(str(exc))
             return []
         except (FetchError, DeniedURL) as exc:
-            log.warning("ddg %r: %s", query, exc)
+            # timeouts are DuckDuckGo's soft way of saying "slower": widen our interval for this process
+            cur = self.fetcher.limiter.interval_for("ddg")
+            self.fetcher.limiter.set_interval("ddg", min(cur * 1.5, 30.0))
+            log.warning("ddg %r: %s (interval now %.0fs)", query, exc, self.fetcher.limiter.interval_for("ddg"))
             return []
         try:
             await self.db.execute("INSERT INTO ledger(service,units,cost_usd,stage,detail,ts) VALUES('ddg',1,0,?,?,?)", (stage, query[:200], now_iso()))

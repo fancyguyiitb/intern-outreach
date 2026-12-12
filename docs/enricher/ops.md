@@ -48,6 +48,11 @@ lose their proof become `withdrawn`. Statuses the emailer writes (email_sent, ..
    The enricher never overwrites a Status it does not own (it only manages `null`, `wait_canary`, `withdrawn`).
 3. Feedback then closes the loop automatically: bounces in `outreach.db` → `invalid` + suppression here.
 
+## Search
+DuckDuckGo (no key) up to `search.max_queries_per_day` (500). Optional Brave fallback: put `BRAVE_API_KEY=...` in `.env`;
+it is used only when DuckDuckGo is out or empty, max `search.brave_daily_max` (30) a day and `budgets.brave_monthly_queries`
+(900) a month, inside Brave's free credit. `enricher.bat budget` shows today's DuckDuckGo and Brave usage.
+
 ## Safety switches (settings.local.yaml)
 `smtp.mode: auto` (probe only while port 25 works; `no_smtp` to never probe) · `search.provider: none` to stop web search ·
 `agents.sources` / `agents.stages` to run fewer agents · `budgets.openai_monthly_usd` ·

@@ -109,6 +109,13 @@ async def _candidate_pages(ctx: Context, c: dict, home: str | None, base: str) -
             path = href.split(domain, 1)[-1]
             if same_site(href, domain) and (_TEAM_WORDS.search(path) or _TEAM_WORDS.search(text or "")):
                 cands.append(href)
+    # Common Crawl's URL index: real team / leadership / about pages on this domain, without a web search
+    try:
+        from ..search.commoncrawl import domain_pages
+
+        cands = (await domain_pages(ctx, registrable_domain(domain), limit=10)) + cands
+    except Exception as exc:
+        log.debug("common crawl %s: %s", domain, exc)
     cands += [f"https://{domain}{p}" for p in TEAM_PATHS]
     # sitemap: leadership / team / newsroom pages the homepage does not link to
     try:

@@ -174,7 +174,7 @@ class Fetcher:
     async def get(
         self, url: str, *, kind: str = "html", robots: bool = True, max_bytes: int | None = None,
         rate_key: str | None = None, min_interval: float | None = None, use_cache: bool = True,
-        headers: dict | None = None,
+        headers: dict | None = None, timeout: float | None = None,
     ) -> FetchResult:
         """GET with every protection applied. Raises DeniedURL / RobotsDisallowed / FetchBlocked / FetchError."""
         await self.check_allowed(url, robots=robots)
@@ -198,7 +198,7 @@ class Fetcher:
         async with self.polite(key):
             self.requests += 1
             try:
-                async with self.client.stream("GET", url, headers=hdrs) as r:
+                async with self.client.stream("GET", url, headers=hdrs, **({"timeout": timeout} if timeout else {})) as r:
                     ctype = r.headers.get("content-type", "").lower()
                     if r.status_code == 304 and cached:
                         await self._log(url, 304, 0, kind)
