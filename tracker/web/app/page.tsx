@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { BarChart, HBars } from "@/components/Charts";
 import { CategoryChip, StatusChip } from "@/components/Chips";
 import { useLive, useUI } from "@/components/Providers";
+import QualityCard from "@/components/QualityCard";
 import StylesCard from "@/components/StylesCard";
 import { CATEGORY_LABEL, DELIVERY, ago, fmtDate, num, pct } from "@/lib/format";
 
@@ -64,6 +65,8 @@ export default function Dashboard() {
           </div>
         ))}
       </div>
+
+      <QualityCard />
 
       <StylesCard rows={s.variants || []} />
 

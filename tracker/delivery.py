@@ -19,6 +19,9 @@ LABELS = {
     "other": "Bounced (other reason)",
 }
 
+# statuses that mean "never emailed": the emailer's null and the contact finder's hold markers
+NOT_SENT_STATUSES = ("null", "wait_canary", "withdrawn")
+
 _TEMP = re.compile(r"delivery incomplete|\(delay\)|will retry|temporary problem", re.I)
 _GONE = re.compile(r"no longer (belongs|with|employed)|has left|left the (company|organi[sz]ation)", re.I)
 _BLOCKED = re.compile(
@@ -102,7 +105,8 @@ def refresh(con) -> list[str]:
             updates.append(("bounced_other", c["summary"] or "", c["email"]))
             continue
         if p is None:
-            state, detail = ("not_sent", "") if c["status"] == "null" else ("sent_unseen", "")
+            # the finder's hold markers (wait_canary / withdrawn) are not sends
+            state, detail = ("not_sent", "") if c["status"] in NOT_SENT_STATUSES else ("sent_unseen", "")
         elif p["in"]:
             state, detail = "replied", ""
         elif p["final"] is not None:
@@ -115,7 +119,7 @@ def refresh(con) -> list[str]:
         elif p["out"]:
             state, detail = "delivered", ""
         else:
-            state, detail = ("not_sent", "") if c["status"] == "null" else ("sent_unseen", "")
+            state, detail = ("not_sent", "") if c["status"] in NOT_SENT_STATUSES else ("sent_unseen", "")
         updates.append((state, detail, c["email"]))
     con.executemany("UPDATE contacts SET delivery=?, delivery_detail=? WHERE email=?", updates)
     return to_bounce

@@ -129,6 +129,14 @@ Dated 2026-12-11 unless noted.
     task to a different chain (e.g. cheap high-volume tasks to the free model first). Live check: classify 6.1 s,
     people 2.6 s, opening match 2.4 s, all schema-valid; weaker judgment than OpenAI (it skipped one opening and
     misread "remote"), so it stays the fallback. Tests pin the chain to OpenAI so they never call a real model.
+43. **Email quality on the dashboard** (`tracker/quality.py`, `/api/quality`, "Are the emails real?"). Every sent
+    address is one of: real (delivered or replied), didn't exist (not found / unreachable), blocked (company filter:
+    says nothing about the address), other bounce, waiting (first email < 3 days old, or sent by the app and not yet
+    seen by the Gmail sync), unknown. Accuracy = real / (real + didn't exist); the FIRST email decides (a recent
+    follow-up does not reset the clock). Per sheet, per week of first send, worst domains, and for the finder's
+    sheet per proof level (L3 split into 1-2 vs 3+ examples) and per address origin, so the proof bar can be tuned
+    from real outcomes. First numbers: Company_DB 82.3% accurate, 75.3% delivered (892 settled).
+    The finder's hold markers (wait_canary, withdrawn) no longer count as "sent" in the tracker's delivery states.
 33. **HTTP/1.1 only.** httpx's HTTP/2 client raised `ProtocolError: SEND_SETTINGS in state CLOSED` under concurrent use.
 
 ## Preflight 2026-12-11T10:22:50+00:00

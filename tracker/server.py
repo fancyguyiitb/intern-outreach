@@ -15,6 +15,7 @@ from applier import llm
 
 from . import ai, config, db, delivery, events, gmail, mailer, scheduler, sheets, writer
 from . import enricher_bridge as finder
+from . import quality
 
 PAGE = 100
 
@@ -414,6 +415,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(batch_detail(int(q["id"]), int(q.get("since") or 0)))
             if url.path == "/api/batch_email":
                 return self._json(batch_email(int(q["id"])))
+            if url.path == "/api/quality":
+                return self._json(quality.email_quality())
             if url.path == "/api/enricher/overview":
                 return self._json(finder.overview())
             if url.path == "/api/enricher/contacts":
