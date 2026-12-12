@@ -290,6 +290,10 @@ def test_housekeeping_orchestrator_runs_no_stage_workers(settings):
     ("VP, Engineering", "BIRDEYE", False), ("EVP, Chief Product Officer", "HERE TECHNOLOGIES", False),
     ("Engineering Team Lead – Firmware", "FOURTH FRONTIER", False), ("Asst. HR Manager", "FOURTH FRONTIER", False),
     ("Head of Talent Acquisition", "X", False), ("CTO at Innovaccer", "INNOVACCER", False),
+    (", Chief People Officer, Crunchbase", "ZAPIER", True), (", Solutions Architect, Prisma Browser, Palo Alto Networks", "ZAPIER", True),
+    ("Chief People Officer", "ZAPIER", False), ("Group Engineering Manager, QuickBooks Team", "INTUIT", False),
+    ("Executive Vice President, Chief People & Places Officer", "INTUIT", False), ("CTO, Coinbase", "KHATABOOK", True),
+    ("Co-Founder and Chief Growth Officer, Mcaffeine", "GOKWIK", True), ("VP of Product, Mastery Coding", "MAGIC EDTECH", True), ("Co-founder & CTO", "locobuzz", False), ("Group Chief Human Resources Officer", "ANGEL ONE", False),
 ])
 def test_titles_at_other_organisations_are_rejected(title, company, elsewhere):
     from enricher.extract.names import title_elsewhere
@@ -302,3 +306,5 @@ def test_role_words_are_not_person_names():
 
     assert not plausible_person_name("Backend Developer") and not plausible_person_name("Digital Health Executive")
     assert plausible_person_name("Marc Benioff") and plausible_person_name("Dr. YiDing Yu") and plausible_person_name("Chhotu Kumar")
+    assert not plausible_person_name("Galytix CEO", "GALYTIX") and not plausible_person_name("Galytix CEO")
+    assert plausible_person_name("Wade Foster", "ZAPIER")

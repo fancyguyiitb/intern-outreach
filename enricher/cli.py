@@ -400,6 +400,26 @@ def feedback():
     _run(go())
 
 
+@app.command()
+def revalidate():
+    """Re-apply the current person rules to people already found (after a rules change); bad ones are removed
+    and their contacts invalidated, then the CSVs are rewritten (sheet rows become `withdrawn`)."""
+
+    async def go():
+        ctx = await _ctx()
+        try:
+            from .export.csv_writer import write_all
+            from .stages.s5_people import revalidate as rv
+
+            res = await rv(ctx)
+            out = await write_all(ctx.settings, ctx.db)
+            typer.echo(f"{res}; sheet: {out['sheet_rows']} rows, withdrawn {out['withdrawn']}")
+        finally:
+            await ctx.aclose()
+
+    _run(go())
+
+
 @app.command("retry-dead")
 def retry_dead(stage: Optional[str] = typer.Argument(None)):
     async def go():

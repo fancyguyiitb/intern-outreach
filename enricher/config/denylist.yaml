@@ -28,6 +28,23 @@ denied:
   - leadiq.com
   - crunchbase.com
   - tracxn.com
+  - cbinsights.com
+  - comparably.com
+  - affluense.ai
+  - owler.com
+  - getprospect.com
+  - snov.io
+  - hunter.io
+  - clearbit.com
+  - datanyze.com
+  - pitchbook.com
+  - golden.com
+  - growjo.com
+  - kaspr.io
+  - lead411.com
+  - adapt.io
+  - 6sense.com
+  - slintel.com
 
 # Hosts allowed only on these path prefixes (regular expressions, matched against the path).
 # Everything else on these hosts is treated as denied. Only sources/jobboards uses them.
@@ -42,6 +59,24 @@ restricted:
 
 # Search results from these hosts are discarded before parsing; never used as a source_url.
 search_discard:
+  - cbinsights.com
+  - comparably.com
+  - affluense.ai
+  - owler.com
+  - getprospect.com
+  - snov.io
+  - hunter.io
+  - clearbit.com
+  - datanyze.com
+  - leadiq.com
+  - pitchbook.com
+  - golden.com
+  - growjo.com
+  - kaspr.io
+  - lead411.com
+  - adapt.io
+  - 6sense.com
+  - slintel.com
   - linkedin.com
   - theorg.com
   - theofficialboard.com

@@ -47,7 +47,7 @@ async def _adder(ctx: Context, c: dict):
         if state["have"] >= cap or not source_url or bucket not in targets:
             return
         n = parse_name(full_name)
-        if not n.ok or len(full_name.strip()) < 4 or not plausible_person_name(full_name):
+        if not n.ok or len(full_name.strip()) < 4 or not plausible_person_name(full_name, c["name"]):
             return
         if title_elsewhere(title, c["name"]):
             return  # investor / board member / someone else's executive listed on this company's page
@@ -269,3 +269,40 @@ async def _from_search(ctx: Context, c: dict, add) -> None:
             if not src or ctx.denylist.discard_search_result(src):
                 continue
             await add(p.full_name, p.title, _bucket(p.title, p.role_bucket), src, p.evidence, 0.6, "search")
+
+
+async def revalidate(ctx: Context) -> dict:
+    """Re-apply the current name/title/source rules to people found on sites and in search (sheet people are
+    yours and are kept). Failing people are removed and their contacts invalidated; the next CSV write
+    withdraws any of them that were already in the verified sheet."""
+    from ..extract.names import NON_TARGET  # noqa: F401  (rules live in extract.names)
+
+    removed = contacts = 0
+    rows = await ctx.db.fetchall(
+        "SELECT p.id, p.full_name, p.title, p.source_url, p.role_bucket, c.name AS company FROM people p JOIN companies c ON c.id=p.company_id "
+        "WHERE COALESCE(p.origin,'') IN ('site','search','source_hint')")
+    for r in rows:
+        why = None
+        if not plausible_person_name(r["full_name"], r["company"]):
+            why = "not a person's name"
+        elif title_elsewhere(r["title"], r["company"]):
+            why = "title belongs to another organisation / past role / board"
+        elif r["source_url"].startswith("http") and ctx.denylist.discard_search_result(r["source_url"]):
+            why = "source is a people-data aggregator"
+        elif bucket_for_title(r["title"]) == "other" and r["role_bucket"] != "other" and r["title"]:
+            from ..extract.names import NON_TARGET as NT
+
+            if NT.search(r["title"]):
+                why = "non-target role"
+        if not why:
+            continue
+        ts = now_iso()
+        n = await ctx.db.execute(
+            "UPDATE contacts SET state='invalid', evidence_level='L6', evidence_detail=?, verify_result='removed', canary=NULL, updated_at=? "
+            "WHERE person_id=? AND state != 'suppressed'", (f"person removed: {why}", ts, r["id"]))
+        contacts += n or 0
+        await ctx.db.execute("UPDATE contacts SET person_id=NULL WHERE person_id=?", (r["id"],))
+        await ctx.db.execute("DELETE FROM people WHERE id=?", (r["id"],))
+        removed += 1
+        log.info("revalidate: removed %s (%s) at %s: %s", r["full_name"], r["title"], r["company"], why)
+    return {"people_checked": len(rows), "people_removed": removed, "contacts_invalidated": contacts}

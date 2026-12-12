@@ -221,12 +221,16 @@ _NOT_A_NAME = frozenset(
     "academy university college school institute private limited ltd pvt inc llp corporate corporation business "
     "developer developers engineer engineers backend frontend fullstack full stack software web mobile android ios devops qa "
     "tester designer analyst consultant specialist scientist coordinator representative trainee writer accountant "
-    "recruiter recruiters executive executives sde sre".split()
+    "recruiter recruiters executive executives sde sre ceo cto coo cfo cpo cio cmo chro md vp evp svp avp".split()
 )
 
 
-def plausible_person_name(full_name: str) -> bool:
-    """Reject headings and roles extracted as names ("Digital Health Executive", "Our Team")."""
+def plausible_person_name(full_name: str, company: str | None = None) -> bool:
+    """Reject headings and roles extracted as names ("Digital Health Executive", "Our Team", "Galytix CEO")."""
+    if company:
+        comp = {w for w in re.findall(r"[a-z0-9]+", strip_accents(company).lower()) if len(w) > 2}
+        if comp & {w.lower() for w in re.findall(r"[A-Za-z0-9]+", full_name or "")}:
+            return False
     toks = re.findall(r"[A-Za-z][A-Za-z'\-.]*", full_name or "")
     if not (2 <= len(toks) <= 5) or any(ch.isdigit() for ch in full_name or ""):
         return False
@@ -248,6 +252,9 @@ _TITLE_WORDS = frozenset(
     "systems system network networks web full-stack devsecops strategy strategic transformation digital innovation operations "
     "marketing sales finance legal content brand media relations communications".split()
 )
+_ROLE_CORE = frozenset("officer manager director head lead engineer president founder cofounder co-founder chief vp evp svp avp "
+                       "architect recruiter scientist developer analyst designer partner principal ceo cto coo cfo cpo cio cmo chro".split())
+_UNIT_WORDS = frozenset("team teams group division unit platform org organization organisation business bu squad pod lab labs".split())
 _ELSEWHERE = re.compile(r"\b(ex|ex-|former|formerly|previously|retired|emeritus|investor|angel|board member|board of|advisor|adviser|"
                         r"mentor|venture|fund|capital|limited partner|general partner|independent director|non-executive)\b", re.I)
 
@@ -278,6 +285,18 @@ def title_elsewhere(title: str | None, company: str) -> bool:
         w0 = first[0].lower()
         if w0 not in _TITLE_WORDS and not is_company([w0]) and not re.match(r"^(dr|mr|ms|mrs)$", w0):
             return True
+    # "..., Chief People Officer, Crunchbase": a comma-separated part that is an organisation, not a role.
+    # A part with a role word ("Chief People & Places Officer") or naming an internal unit ("QuickBooks Team") is fine.
+    parts = re.split(r"[,|]", t)
+    if len(parts) > 1:
+        for part in parts:
+            words = [w.lower() for w in re.findall(r"[A-Za-z0-9]+", part)]
+            if not words or not part.strip()[:1].isupper():
+                continue
+            if any(w in _ROLE_CORE for w in words) or words[-1] in _UNIT_WORDS:
+                continue
+            if not all(w in _TITLE_WORDS for w in words) and not is_company(words):
+                return True
     # "Managing Director, <Fund>" / "Partner, <Firm>"
     m = re.match(r"^(managing director|director|partner|general partner|principal)\s*[,|–-]\s*(.+)$", t, re.I)
     if m:

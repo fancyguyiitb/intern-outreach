@@ -24,6 +24,7 @@ Calibration file: `data\enricher\calibration.csv` with header `email,expected` a
 .\enricher.bat agents                    # which agents are alive, jobs done, errors, restarts
 .\enricher.bat stop                      # stop a running `run` from another window / Task Scheduler
 .\enricher.bat verify someone@company.in # explain one address's proof level
+.\enricher.bat revalidate               # after a rules update: re-check people already found, withdraw bad rows
 .\enricher.bat status                    # counts per stage, companies/contacts, recent errors
 .\enricher.bat budget                    # $ vs caps
 .\enricher.bat export                    # rewrite the CSVs now

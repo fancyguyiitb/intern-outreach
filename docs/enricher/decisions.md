@@ -105,6 +105,11 @@ Dated 2026-12-11 unless noted.
 37. **Port 25 is blocked by the carrier, not the laptop** (2026-12-12, on the mobile hotspot): the same test host answered on
     587, 2525 and 443 but not 25; no outbound firewall rule; only Windows Defender installed. SMTP proof therefore needs a
     machine on a network that allows outbound 25 (a VPS); `smtp.mode: auto` starts probing by itself wherever 25 works.
+38. **People-data aggregators are never a source** (cbinsights, comparably, affluense, owler, crunchbase, ... in the
+    deny-list), a company name plus a role word is not a person ("Galytix CEO"), and a comma part naming another
+    organisation rejects the title (", Chief People Officer, Crunchbase") unless it is a role or an internal unit
+    ("Chief People & Places Officer", "QuickBooks Team"). `enricher revalidate` re-applies the rules to people already
+    found (first run: 14 of 104 removed, mostly investors, customers on testimonial pages and aggregator sources).
 33. **HTTP/1.1 only.** httpx's HTTP/2 client raised `ProtocolError: SEND_SETTINGS in state CLOSED` under concurrent use.
 
 ## Preflight 2026-12-11T10:22:50+00:00
