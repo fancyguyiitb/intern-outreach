@@ -53,7 +53,7 @@ smtp:
   provider_block_pause_hours: 6
 
 budgets:
-  openai_monthly_usd: 20.00
+  openai_monthly_usd: 50.00
   brave_monthly_queries: 1000
   hunter_monthly_credits: 50
   daily_multiplier: 1.5       # daily soft cap = monthly / days-in-month * this

@@ -113,7 +113,7 @@ class SmtpCfg(BaseModel):
 
 
 class BudgetsCfg(BaseModel):
-    openai_monthly_usd: float = 20.0
+    openai_monthly_usd: float = 50.0
     brave_monthly_queries: int = 1000
     hunter_monthly_credits: int = 50
     daily_multiplier: float = 1.5

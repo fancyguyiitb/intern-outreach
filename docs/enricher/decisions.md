@@ -75,7 +75,7 @@ Dated 2026-12-11 unless noted.
 26. **People per company: up to 25**, all target buckets including HR/TA. Rules first (schema.org Person, name/title
     blocks), the LLM only when rules find < 2 people on a page.
 27. **No re-contact:** a person my tracker already emailed (any address) is not exported again with a new address.
-28. **OpenAI budget $20/month** (daily soft cap ~$0.97).
+28. **OpenAI budget $50/month** (daily soft cap ~$2.42; was $20 until 2026-12-12).
 29. **A sheet domain is trusted only if it looks like the company's own** (name or acronym match, `resolve.domain.domain_relates`)
     **or 3+ different people agree on it.** Live data showed the listed people's *previous* employers winning the vote
     (Providence India -> deloitte.com, Novo Nordisk -> lilly.com, Atlassian -> netapp.com); those are now hints that must
