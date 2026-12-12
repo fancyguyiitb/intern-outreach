@@ -33,11 +33,14 @@ def _setup_logging(verbose: bool = False) -> None:
     sh = logging.StreamHandler(sys.stdout)
     sh.setFormatter(fmt)
     root.addHandler(sh)
-    logs = ROOT / "logs"
-    logs.mkdir(exist_ok=True)
-    fh = logging.handlers.RotatingFileHandler(logs / "enricher.log", maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
-    fh.setFormatter(logging.Formatter("%(asctime)s %(levelname).1s %(name)s: %(message)s"))
-    root.addHandler(fh)
+    import os
+
+    if not os.getenv("ENRICHER_AGENT"):
+        logs = ROOT / "logs"
+        logs.mkdir(exist_ok=True)
+        fh = logging.handlers.RotatingFileHandler(logs / "enricher.log", maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
+        fh.setFormatter(logging.Formatter("%(asctime)s %(levelname).1s %(name)s: %(message)s"))
+        root.addHandler(fh)
     for noisy in ("httpx", "httpx2", "httpcore", "openai", "langsmith", "urllib3", "asyncio", "playwright"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     logging.getLogger("trafilatura").setLevel(logging.ERROR)
@@ -101,16 +104,19 @@ def preflight(calibration: Optional[Path] = typer.Option(None, help="CSV with co
 
 
 @app.command()
-def run(max_jobs: Optional[int] = typer.Option(None, help="stop after N jobs (testing)"),
-        stages: Optional[str] = typer.Option(None, help="comma-separated subset of stages"),
-        ui: bool = typer.Option(False, help="also serve the web UI in this process")):
-    """Start all workers; Ctrl+C stops cleanly (running jobs are released, CSVs written)."""
+def run(single: bool = typer.Option(False, "--single", help="old mode: every stage in this one process"),
+        max_jobs: Optional[int] = typer.Option(None, help="--single only: stop after N jobs (testing)"),
+        stages: Optional[str] = typer.Option(None, help="--single only: comma-separated subset of stages"),
+        only: Optional[str] = typer.Option(None, help="agents mode: comma-separated subset of agents (see `enricher agents`)"),
+        ui: bool = typer.Option(False, help="also serve the web UI (http://127.0.0.1:8775)")):
+    """Start the pipeline. Default: one process per agent (sources + stages + housekeeping), supervised and
+    restarted on crash. Ctrl+C (or `enricher stop`) stops everything cleanly."""
 
-    async def go():
+    async def go_single():
         ctx = await _ctx()
         from .orchestrator import Orchestrator
 
-        orch = Orchestrator(ctx, max_jobs=max_jobs, stages=[s.strip() for s in stages.split(",")] if stages else None)
+        orch = Orchestrator(ctx, max_jobs=max_jobs, stages=[x.strip() for x in stages.split(",")] if stages else None)
         orch.install_signal_handlers()
         server_task = None
         if ui:
@@ -125,6 +131,85 @@ def run(max_jobs: Optional[int] = typer.Option(None, help="stop after N jobs (te
                 await asyncio.gather(server_task, return_exceptions=True)
             await ctx.aclose()
         typer.echo(f"done. jobs run: {orch.done_jobs}; stats: {ctx.stats}")
+
+    async def go_agents():
+        from .agents import Supervisor
+
+        sup = Supervisor(load_settings(), only=[x.strip() for x in only.split(",")] if only else None)
+        server_task = ui_ctx = None
+        if ui:
+            from .ui.app import serve
+
+            ui_ctx = await _ctx()
+            server_task = asyncio.create_task(serve(ui_ctx, None))
+        try:
+            await sup.run()
+        finally:
+            if server_task:
+                from .ui.app import stop_servers
+
+                stop_servers()
+                try:
+                    await asyncio.wait_for(server_task, timeout=5)
+                except (asyncio.TimeoutError, asyncio.CancelledError):
+                    server_task.cancel()
+            if ui_ctx:
+                await ui_ctx.aclose()
+
+    _run(go_single() if single else go_agents())
+
+
+@app.command(hidden=True)
+def agent(name: str):
+    """(internal) run one agent; started by `enricher run`."""
+    from .agents import run_agent
+
+    code = _run(run_agent(name))
+    raise typer.Exit(code or 0)
+
+
+@app.command()
+def stop():
+    """Ask a running `enricher run` (and all its agents) to stop cleanly."""
+
+    async def go():
+        from .db import Database
+
+        s = load_settings()
+        db = await Database(s.db_path).open()
+        try:
+            await db.set_meta("control:shutdown", "1")
+        finally:
+            await db.close()
+        typer.echo("stop requested; agents exit after their current job (a few seconds)")
+
+    _run(go())
+
+
+@app.command()
+def agents():
+    """List agents: alive, last heartbeat, jobs done, errors, restarts."""
+
+    async def go():
+        from .agents import agent_names
+        from .db import Database
+        from .net.fetcher import days_ago
+
+        s = load_settings()
+        db = await Database(s.db_path).open()
+        try:
+            rows = {r["name"]: dict(r) for r in await db.fetchall("SELECT * FROM agents")}
+            typer.echo(f"supervisor heartbeat: {await db.get_meta('supervisor:heartbeat') or 'not running'}   port 25: "
+                       f"{await db.get_meta('smtp:port25') or 'unknown'} (checked {await db.get_meta('smtp:port25_checked_at')})")
+            typer.echo(f"{'agent':26}{'status':11}{'pid':>7}{'beat(s)':>9}{'done':>7}{'errors':>7}{'restarts':>9}  last error")
+            for n in agent_names(s):
+                r = rows.get(n, {})
+                age = days_ago(r.get("heartbeat")) if r.get("heartbeat") else None
+                beat = f"{age * 86400:.0f}" if age is not None else "-"
+                typer.echo(f"{n:26}{(r.get('status') or '-'):11}{str(r.get('pid') or '-'):>7}{beat:>9}{r.get('done', 0):>7}{r.get('errors', 0):>7}"
+                           f"{r.get('restarts', 0):>9}  {(r.get('last_error') or '')[:70]}")
+        finally:
+            await db.close()
 
     _run(go())
 
@@ -246,7 +331,7 @@ def export():
 
 
 @app.command()
-def discover(source: str = typer.Argument(..., help="seed_csv | internshala | naukri | funding_news | yc | hn_hiring")):
+def discover(source: str = typer.Argument(..., help="contacts_sheet | seed_csv | internshala | naukri | funding_news | yc | hn_hiring")):
     """Run one source now and queue what it finds."""
     from .sources import SOURCE_IDS
 
@@ -261,9 +346,9 @@ def discover(source: str = typer.Argument(..., help="seed_csv | internshala | na
 
             await s1_discover.run(ctx, Job(0, "discover", "source", SOURCE_IDS[source], 0, 0))
             typer.echo(f"discover {source}: {await ctx.db.get_meta(f'source:{source}:last_count')} items; stats {ctx.stats}")
-            rep = await ctx.db.get_meta("source:seed_csv:report")
-            if source == "seed_csv" and rep:
-                typer.echo(f"seed report: {rep}")
+            rep = await ctx.db.get_meta(f"source:{source}:report")
+            if rep:
+                typer.echo(f"report: {rep}")
         finally:
             await ctx.aclose()
 
@@ -277,8 +362,18 @@ def verify(email: str):
     async def go():
         ctx = await _ctx()
         try:
-            v = await ctx.verifier.verify_address(email, origin="pattern_guess")
-            typer.echo(f"{email}: result={v.result} state={v.state} detail={v.detail}")
+            from .verify.proof import assess, domain_evidence
+            from .net.denylist import registrable_domain
+
+            row = await ctx.db.fetchone("SELECT * FROM contacts WHERE email=?", (email.lower(),))
+            ct = dict(row) if row else {"email": email.lower(), "origin": "pattern_guess", "contact_type": "person", "origin_url": None}
+            person = None
+            if row and row["person_id"]:
+                p = await ctx.db.fetchone("SELECT * FROM people WHERE id=?", (row["person_id"],))
+                person = dict(p) if p else None
+            ev = await domain_evidence(ctx, registrable_domain(email.split("@")[-1]))
+            a = await assess(ctx, ct, person)
+            typer.echo(f"{email}: level={a.level} state={a.state} smtp={a.verify_result}\n  {a.detail}\n  domain format: {ev.pattern} ({ev.reason})")
         finally:
             await ctx.aclose()
 

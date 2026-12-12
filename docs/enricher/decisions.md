@@ -44,6 +44,57 @@ Dated 2026-12-11 unless noted.
 18. **India-only source override applies only when the model is unsure** (confidence < 0.7): a confident
     "not Indian" almost always means the domain resolved to the wrong company.
 
+
+## v2 (2026-12-12): sheet-first, parallel agents, proof ladder
+
+19. **`Company_contacts.csv` is the main input** (read-only; all its companies are wanted: no India check, no score
+    cut-off). A sheet email counts as evidence only if its username matches the person's name under a template
+    (one-letter typos tolerated); the company domain is the majority of those (2+ votes trusted, 1 vote = hint that
+    must pass the homepage check). Personal free-mail is never evidence and never exported; the LinkedIn column is ignored.
+20. **Verification without any external API.** Port 25 is blocked on the home network, so proof comes from a ladder:
+    L1 published, L2 delivered by my tracker without a bounce, L3 domain format proven by >= 3 agreeing named
+    examples (tracker deliveries count double; any bounce in the format without a delivery kills the proof),
+    L4 SMTP. Only L1-L4 reach `sheets/Enriched_Contacts.csv`. `smtp.mode: auto` re-checks port 25 every 3 h and,
+    when it opens (other network / hotspot), re-verifies L3/L5/L6 contacts by SMTP automatically.
+21. **Canary per domain.** Until an address in a domain's format has been delivered, only one L3 contact there is
+    `null` (sendable) in the sheet; the rest are `wait_canary` (the emailer never sends a non-null status). The
+    tracker's delivery data flips them to `null` after 72 h without a bounce, or to `withdrawn` on a bounce.
+22. **Verified sheet = emailer format only.** The emailer rewrites any sheet whose header is not exactly
+    Name,Company,Email,Status, so proof details live in `data/enricher/connections.csv`.
+23. **One OS process per agent** (6 source agents, 7 stage agents, housekeeping), supervised and restarted on a crash
+    or a missing heartbeat. Per-site politeness is shared through a `host_slots` table so two agents never hit the
+    same site faster than the limit. On Windows the venv's python.exe is a launcher: the supervisor kills the whole
+    process tree (`taskkill /T`) and releases jobs by the real pid each agent records.
+24. **SQLite statements are single hops** (`db.py`): with several workers per connection, a half-read SELECT plus a
+    write from another worker made SQLite fail instantly with "database is locked" once another process had
+    committed (reproduced: ~88% of operations failed under 6 processes x 8 workers; 0 after the fix).
+25. **Search without a key: DuckDuckGo's HTML endpoint** (`html.duckduckgo.com`, robots allows all), 1 query / 8 s,
+    250 / day, paused 12 h on any block. LinkedIn and people-data brokers (theorg, theofficialboard, signalhire, ...)
+    are dropped before parsing. No headless browser is used for search engines (Google/Bing forbid it and answer
+    with CAPTCHAs, which would need evasion).
+26. **People per company: up to 25**, all target buckets including HR/TA. Rules first (schema.org Person, name/title
+    blocks), the LLM only when rules find < 2 people on a page.
+27. **No re-contact:** a person my tracker already emailed (any address) is not exported again with a new address.
+28. **OpenAI budget $20/month** (daily soft cap ~$0.97).
+29. **A sheet domain is trusted only if it looks like the company's own** (name or acronym match, `resolve.domain.domain_relates`)
+    **or 3+ different people agree on it.** Live data showed the listed people's *previous* employers winning the vote
+    (Providence India -> deloitte.com, Novo Nordisk -> lilly.com, Atlassian -> netapp.com); those are now hints that must
+    pass the homepage check.
+30. **Companies have an email domain separate from the website** (`companies.email_domain`): MakeMyTrip staff use
+    go-mmt.com, CarDekho staff girnarsoft.co.in. Formats and generated addresses use the email domain.
+31. **Names and roles are filtered before people are stored:** headings extracted as names ("Digital Health Executive") are
+    rejected; media / marketing / sales / finance / legal / board titles never become targets even if the LLM says otherwise.
+32. **Search is rationed:** DuckDuckGo allows ~250 queries/day at 1 per 8 s, shared by all agents. Domain resolution gets 80/day;
+    the people agent searches only for companies whose own site gave fewer than 5 people, 2 queries each.
+34. **Web search is its own agent (`people_search`, 1 worker).** Waiting for the shared 8-second search slot inside the
+    people agent stalled its site scraping (26 companies / 9 min -> 58 / 10 min after the split). DuckDuckGo's HTML page
+    returns *no results* for several quoted phrases joined with OR, so queries are plain ("<company> leadership team",
+    "<company> head of engineering"); hits on the company's own domain are read like team pages. Free search yields a
+    few extra leaders per company at best: most hits are LinkedIn pages, which are dropped.
+35. **Titles that belong elsewhere are rejected** (`extract.names.title_elsewhere`): investors, board members and other
+    companies' executives listed on team pages ("Salesforce CEO", "CEO of Zerodha", "ex-CEO", "Managing Director, <fund>").
+33. **HTTP/1.1 only.** httpx's HTTP/2 client raised `ProtocolError: SEND_SETTINGS in state CLOSED` under concurrent use.
+
 ## Preflight 2026-12-11T10:22:50+00:00
 
 - Verification mode chosen: **no_smtp**

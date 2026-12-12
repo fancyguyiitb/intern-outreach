@@ -6,7 +6,7 @@ VERSIONS = {
     "funding": "1",
     "opening_match": "1",
     "classify": "1",
-    "people": "1",
+    "people": "2",
     "job_list": "1",
     "hn_post": "1",
 }
@@ -47,6 +47,12 @@ PEOPLE = (
     "(VP/Head/Director of Engineering, Head of Technology, Chief Architect), eng_manager (Engineering Manager, "
     "Team Lead), tech_lead (Tech Lead, Staff/Principal Engineer, Lead Developer), recruiter (HR, Talent, People, "
     "Recruiting), other (everything else). evidence: quote the words around the name (<= 25 words)."
+)
+
+PEOPLE_COMPANY = (
+    " This page belongs to {company}. Only include people who currently work at {company} (employees or founders)."
+    " Exclude investors, board members, advisors, mentors, customers, and anyone whose title belongs to another"
+    " organisation or a past role (e.g. 'CEO of OtherCo', 'ex-CEO', 'Partner at a fund')."
 )
 
 JOB_LIST = (

@@ -181,7 +181,7 @@ def shape_pattern(local_parts: list[str]) -> str | None:
 # titles -> role buckets
 # ---------------------------------------------------------------------------------------------
 _BUCKET_RULES: list[tuple[str, re.Pattern]] = [
-    ("recruiter", re.compile(r"\b(recruit|talent|hr\b|human resources|people (ops|operations|partner)|hiring manager)", re.I)),
+    ("recruiter", re.compile(r"\b(recruit|talent|hr\b|hrbp|hrd\b|ta\b|human resources|human resource|people (ops|operations|partner)|hiring manager|campus|chro|chief people|chief human)", re.I)),
     ("cto", re.compile(r"\b(cto|chief (technology|technical|product|ai|data|information) officer)\b", re.I)),
     ("founder", re.compile(r"\b(co-?founder|founder|ceo|chief executive|managing director|md\b|promoter)", re.I)),
     ("eng_head", re.compile(r"\b(head of (engineering|technology|tech|ai|ml|data|platform|product engineering)|director(,| of)? (engineering|technology|ai|ml|data)|engineering (head|director)|chief architect|(vp|vice president|svp|evp),? (of )?(engineering|technology|ai|ml|data|product|platform))\b", re.I)),
@@ -190,10 +190,98 @@ _BUCKET_RULES: list[tuple[str, re.Pattern]] = [
 ]
 
 
+NON_TARGET = re.compile(
+    r"\b(media|marketing|sales|finance|financial|legal|counsel|communications?|public relations|\bpr\b|brand|content|"
+    r"designer|accounts?|accountant|investor relations|business development|partnerships?|supply chain|procurement|"
+    r"customer success|customer support|administration|admin\b|secretary|receptionist|office manager|compliance|audit|tax|"
+    r"treasury|facilities|logistics|merchandis|retail|store|editor|journalist|advisor|adviser|board member|independent director|"
+    r"non-executive|chairman|chairperson|investor|intern\b)",
+    re.I,
+)
+
+
 def bucket_for_title(title: str | None) -> str:
     if not title:
+        return "other"
+    if NON_TARGET.search(title) and not re.search(r"\b(cto|ceo|founder|engineering|technology|recruit|talent|hr\b|human resource)", title, re.I):
         return "other"
     for bucket, rx in _BUCKET_RULES:
         if rx.search(title):
             return bucket
     return "other"
+
+
+_NOT_A_NAME = frozenset(
+    "digital health executive team media relations global solutions data cloud product marketing sales office support "
+    "customer success services group india technologies technology labs admin hr careers career jobs contact info about "
+    "company board leadership management engineering department center centre hub studio partner partners investor "
+    "investors press news blog founder founders director head manager officer lead chief president vice senior junior "
+    "associate assistant intern interns staff member members welcome hello hiring apply join our the and of for with in "
+    "at by to ai ml analytics security finance legal operations strategy innovation research development foundation "
+    "academy university college school institute private limited ltd pvt inc llp corporate corporation business "
+    "developer developers engineer engineers backend frontend fullstack full stack software web mobile android ios devops qa "
+    "tester designer analyst consultant specialist scientist coordinator representative trainee writer accountant "
+    "recruiter recruiters executive executives sde sre".split()
+)
+
+
+def plausible_person_name(full_name: str) -> bool:
+    """Reject headings and roles extracted as names ("Digital Health Executive", "Our Team")."""
+    toks = re.findall(r"[A-Za-z][A-Za-z'\-.]*", full_name or "")
+    if not (2 <= len(toks) <= 5) or any(ch.isdigit() for ch in full_name or ""):
+        return False
+    words = [t.strip(".").lower() for t in toks if len(t.strip(".")) > 1]
+    if len(words) < 1:
+        return False
+    hits = sum(1 for w in words if w in _NOT_A_NAME)
+    return hits == 0
+
+
+_TITLE_WORDS = frozenset(
+    "software engineering engineer senior sr junior jr lead principal staff associate assistant asst head chief vice president "
+    "director manager founder co-founder cofounder co ceo cto coo cfo cpo cio cmo cro chro cdo cso cdso evp svp vp avp global regional "
+    "india apac emea group deputy executive general managing technical tech product data ai ml hr talent people human recruitment "
+    "recruiter ta campus platform cloud devops qa frontend backend full stack mobile android ios site reliability team sde sre "
+    "member and & of the for a an operating officer technology information growth business customer chief's machine learning "
+    "research science scientist architect architecture security infrastructure infra solutions acquisition resources partner "
+    "development developer design designer analytics analyst intern program project delivery quality firmware hardware embedded "
+    "systems system network networks web full-stack devsecops strategy strategic transformation digital innovation operations "
+    "marketing sales finance legal content brand media relations communications".split()
+)
+_ELSEWHERE = re.compile(r"\b(ex|ex-|former|formerly|previously|retired|emeritus|investor|angel|board member|board of|advisor|adviser|"
+                        r"mentor|venture|fund|capital|limited partner|general partner|independent director|non-executive)\b", re.I)
+
+
+def title_elsewhere(title: str | None, company: str) -> bool:
+    """True when the title describes a role at ANOTHER organisation, a past role, or an investor/board seat
+    ("Salesforce CEO", "CEO & Co-Founder of Zerodha", "Cofounder ex CEO", "Managing Director, SVC Angel")."""
+    if not title:
+        return False
+    t = title.strip()
+    if _ELSEWHERE.search(t):
+        return True
+    comp = {w for w in re.findall(r"[a-z0-9]+", strip_accents(company).lower()) if len(w) > 1}
+    comp_joined = "".join(re.findall(r"[a-z0-9]+", strip_accents(company).lower()))
+
+    def is_company(words: list[str]) -> bool:
+        j = "".join(words)
+        return bool(words) and (all(w in comp for w in words) or (len(j) >= 3 and (j in comp_joined or comp_joined in j)))
+
+    # "... of/at/@ <Org>" where <Org> is not a function word and not this company
+    for m in re.finditer(r"\b(?:of|at|@)\s+([A-Z][\w&.\-]*(?:\s+[A-Z][\w&.\-]*)*)", t):
+        words = [w.lower() for w in re.findall(r"[A-Za-z0-9]+", m.group(1))]
+        if words and not all(w in _TITLE_WORDS for w in words) and not is_company(words):
+            return True
+    # "<Org> CEO": the title starts with a word that is neither a role word nor this company
+    first = re.findall(r"[A-Za-z0-9&\-]+", t)
+    if len(first) >= 2:
+        w0 = first[0].lower()
+        if w0 not in _TITLE_WORDS and not is_company([w0]) and not re.match(r"^(dr|mr|ms|mrs)$", w0):
+            return True
+    # "Managing Director, <Fund>" / "Partner, <Firm>"
+    m = re.match(r"^(managing director|director|partner|general partner|principal)\s*[,|–-]\s*(.+)$", t, re.I)
+    if m:
+        words = [w.lower() for w in re.findall(r"[A-Za-z0-9]+", m.group(2))]
+        if words and not all(w in _TITLE_WORDS for w in words) and not is_company(words):
+            return True
+    return False

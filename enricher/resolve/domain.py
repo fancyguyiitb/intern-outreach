@@ -106,6 +106,24 @@ def name_score(name: str, text: str) -> int:
     return best
 
 
+_STOP_ACRO = {"and", "of", "the", "&", "pvt", "ltd", "private", "limited", "inc", "llp", "co"}
+
+
+def acronym(name: str) -> str:
+    words = [w for w in re.findall(r"[a-z0-9]+", strip_accents(name).lower()) if w not in _STOP_ACRO]
+    return "".join(w[0] for w in words) if len(words) >= 2 else ""
+
+
+def domain_relates(name: str, domain: str) -> int:
+    """0..100: does this domain look like this company's own? (label match, or the company's acronym)."""
+    label = domain.split(".")[0].lower()
+    score = name_score(name, label)
+    ac = acronym(name)
+    if ac and len(ac) >= 2 and (label == ac or label.startswith(ac) and len(label) - len(ac) <= 3):
+        score = max(score, 90)
+    return score
+
+
 @dataclass
 class Resolved:
     domain: str

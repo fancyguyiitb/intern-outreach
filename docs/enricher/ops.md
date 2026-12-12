@@ -1,8 +1,11 @@
 # Running the enricher
 
-Everything it writes lives in `data/enricher/` (git-ignored):
-`enricher.db` (SQLite), `connections.csv` (every contact, with proof), `connections_ready.csv`
-(emailer format, verified people only), `profile.yaml`, `skills_profile.json`, `settings.local.yaml`, `presets/`.
+Inputs (read-only): `Company_contacts.csv` (main list), `sheets/Company_DB.csv` + `sheets/Startup_Contacts.csv`
+(dedupe + format evidence), `data/outreach.db` (tracker: dedupe, deliveries, bounces).
+Outputs: **`sheets/Enriched_Contacts.csv`** (the verified sheet, emailer format: Name, Company, Email, Status;
+proof levels L1-L4 only) and `data/enricher/connections.csv` (every contact with its proof level and sources).
+Everything else lives in `data/enricher/` (git-ignored): `enricher.db`, `profile.yaml`, `skills_profile.json`,
+`settings.local.yaml`, `presets/`. Agent logs: `logs/agents/<agent>.log`.
 
 ## First time
 ```powershell
@@ -17,7 +20,10 @@ Calibration file: `data\enricher\calibration.csv` with header `email,expected` a
 
 ## Every day
 ```powershell
-.\enricher.bat run --ui                  # pipeline + http://127.0.0.1:8775 ; Ctrl+C stops cleanly
+.\enricher.bat run --ui                  # all agents (one process each) + http://127.0.0.1:8775 ; Ctrl+C stops cleanly
+.\enricher.bat agents                    # which agents are alive, jobs done, errors, restarts
+.\enricher.bat stop                      # stop a running `run` from another window / Task Scheduler
+.\enricher.bat verify someone@company.in # explain one address's proof level
 .\enricher.bat status                    # counts per stage, companies/contacts, recent errors
 .\enricher.bat budget                    # $ vs caps
 .\enricher.bat export                    # rewrite the CSVs now
@@ -28,15 +34,21 @@ writes the CSVs every 15 min and pulls bounces/replies from the tracker DB every
 
 ## Always-on (Windows Task Scheduler)
 Action: `cmd /c "C:\...\intern-outreach\enricher.bat run"` — trigger "At log on", "Restart on failure" every 5 min.
-Power plan: Sleep = Never when plugged in. Logs: `logs\enricher.log` (10 MB × 5). Stop: close the window or
+Power plan: Sleep = Never when plugged in. Logs: `logs\enricher.log` (supervisor) and `logs\agents\*.log` (one per agent, rotated at 10 MB). Stop: close the window or
 Ctrl+C; unfinished jobs stay queued and resume next start (jobs stuck `running` > 15 min are recovered).
+
+## Sending from the verified sheet
+`email.bat --csv sheets\Enriched_Contacts.csv` sends only rows whose Status is `null`. Rows marked `wait_canary`
+become `null` by themselves once the domain's first email was delivered (72 h, no bounce in the tracker); rows that
+lose their proof become `withdrawn`. Statuses the emailer writes (email_sent, ...) are never changed.
 
 ## Merging into the sender later
 1. Run for a week; spot-check `ready` rows in the UI (Review) and send a handful by hand.
-2. Add the file as a third sheet for the tracker/emailer: `TRACKER_SHEETS=...,Enricher=data/enricher/connections_ready.csv`
-   (or `email.bat --csv data\enricher\connections_ready.csv`). The enricher never overwrites a `Status` it finds there.
+2. Add the verified sheet for the tracker: `TRACKER_SHEETS=...,Enriched_Contacts=sheets/Enriched_Contacts.csv`.
+   The enricher never overwrites a Status it does not own (it only manages `null`, `wait_canary`, `withdrawn`).
 3. Feedback then closes the loop automatically: bounces in `outreach.db` → `invalid` + suppression here.
 
 ## Safety switches (settings.local.yaml)
-`smtp.mode: no_smtp` (set by preflight when port 25 is closed) · `budgets.openai_monthly_usd` ·
+`smtp.mode: auto` (probe only while port 25 works; `no_smtp` to never probe) · `search.provider: none` to stop web search ·
+`agents.sources` / `agents.stages` to run fewer agents · `budgets.openai_monthly_usd` ·
 `jobboards.enabled: []` to stop board reads · `scoring.allow_catchall_with_strong_pattern` must stay `false`.

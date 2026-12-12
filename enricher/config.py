@@ -27,7 +27,7 @@ DATA_DIR = Path(os.getenv("ENRICHER_DATA_DIR", str(ROOT / "data" / "enricher")))
 if not DATA_DIR.is_absolute():
     DATA_DIR = ROOT / DATA_DIR
 
-STAGES = ("discover", "resolve_domain", "openings", "classify", "people", "patterns", "verify", "export")
+STAGES = ("discover", "resolve_domain", "openings", "classify", "people", "people_search", "patterns", "verify", "export")
 ROLE_BUCKETS = ("founder", "cto", "eng_head", "eng_manager", "tech_lead", "recruiter", "other")
 COMPANY_TYPES = ("startup", "scaleup", "established", "unknown")
 
@@ -41,6 +41,7 @@ class Concurrency(BaseModel):
     openings: int = 6
     classify: int = 4
     people: int = 4
+    people_search: int = 1
     patterns: int = 6
     verify: int = 3
     export: int = 2
@@ -84,7 +85,8 @@ class ResolveCfg(BaseModel):
 
 
 class SmtpCfg(BaseModel):
-    mode: str = "smtp"
+    mode: str = "auto"
+    recheck_hours: float = 3
     port: int = 25                 # only tests change this (fake local server)
     helo_name: str = ""
     mail_from: str = ""
@@ -111,7 +113,7 @@ class SmtpCfg(BaseModel):
 
 
 class BudgetsCfg(BaseModel):
-    openai_monthly_usd: float = 4.0
+    openai_monthly_usd: float = 20.0
     brave_monthly_queries: int = 1000
     hunter_monthly_credits: int = 50
     daily_multiplier: float = 1.5
@@ -167,6 +169,7 @@ class RecrawlCfg(BaseModel):
 
 class ExportCfg(BaseModel):
     csv_every_min: int = 15
+    enriched_sheet: str = "sheets/Enriched_Contacts.csv"
     feedback_every_min: int = 30
     dedupe_sheets: list[str] = ["sheets/Company_DB.csv", "sheets/Startup_Contacts.csv"]
     tracker_db: str = "data/outreach.db"
@@ -174,6 +177,7 @@ class ExportCfg(BaseModel):
 
 class SourcesCfg(BaseModel):
     seed_csv: str = "sheets/Company_DB.csv"
+    contacts_sheet: str = "Company_contacts.csv"
     seed_mapping: str = "data/enricher/seed_mapping.yaml"
     seed_enqueue: bool = False       # run the full pipeline on seed companies too (they are already contacted)
     funding_news: list[str] = ["entrackr", "inc42"]
@@ -181,6 +185,37 @@ class SourcesCfg(BaseModel):
     hn_months: int = 2
     hn_max_llm_comments: int = 120
     yc_min_batch_year: int = 2021
+
+
+class SearchCfg(BaseModel):
+    provider: str = "ddg"
+    per_request_interval_s: float = 8
+    max_queries_per_day: int = 250
+    pause_on_block_hours: int = 12
+    queries_per_company: int = 2
+    resolve_daily_share: int = 80
+    people_search_below: int = 5
+
+
+class ProofCfg(BaseModel):
+    min_examples: int = 3
+    min_agreement: float = 0.8
+    delivered_counts_double: bool = True
+    delivered_after_hours: int = 72
+    canary: bool = True
+
+
+class PeopleCfg(BaseModel):
+    max_pages_per_company: int = 8
+    max_per_company: int = 25
+
+
+class AgentsCfg(BaseModel):
+    sources: list[str] = ["contacts_sheet", "internshala", "naukri", "funding_news", "yc", "hn_hiring"]
+    stages: list[str] = ["resolve_domain", "openings", "classify", "people", "people_search", "patterns", "verify", "export"]
+    heartbeat_s: float = 10
+    stale_after_s: float = 120
+    restart_backoff_s: list[float] = [5, 15, 60, 300]
 
 
 class QueueCfg(BaseModel):
@@ -206,6 +241,10 @@ class Settings(BaseModel):
     recrawl: RecrawlCfg = RecrawlCfg()
     export: ExportCfg = ExportCfg()
     sources: SourcesCfg = SourcesCfg()
+    search: SearchCfg = SearchCfg()
+    proof: ProofCfg = ProofCfg()
+    people: PeopleCfg = PeopleCfg()
+    agents: AgentsCfg = AgentsCfg()
     queue: QueueCfg = QueueCfg()
     ui: UiCfg = UiCfg()
 
@@ -222,7 +261,9 @@ class Settings(BaseModel):
 
     @property
     def ready_csv(self) -> Path:
-        return self.data_dir / "connections_ready.csv"
+        """The verified sheet (emailer format). Relative paths are under the repo root."""
+        p = Path(self.export.enriched_sheet)
+        return p if p.is_absolute() else ROOT / p
 
     @property
     def profile_path(self) -> Path:
@@ -304,11 +345,11 @@ class Profile(BaseModel):
     locations_ok: list[str] = ["India", "Remote"]
     company_types: list[str] = ["startup", "scaleup", "established"]
     contact_targets: dict[str, list[str]] = {
-        "startup": ["founder", "cto", "eng_head"],
-        "scaleup": ["eng_head", "eng_manager", "tech_lead"],
-        "established": ["eng_manager", "tech_lead"],
+        "startup": ["founder", "cto", "eng_head", "eng_manager", "tech_lead", "recruiter"],
+        "scaleup": ["eng_head", "cto", "eng_manager", "tech_lead", "recruiter", "founder"],
+        "established": ["eng_head", "eng_manager", "tech_lead", "recruiter", "cto"],
     }
-    max_contacts_per_company: int = 2
+    max_contacts_per_company: int = 25
     include_no_opening_companies: bool = True
     board_roles: list[str] = []
     company_name_exclude: list[str] = ["Foundation", "NGO", "Trust", "Institute", "University", "College", "School",

@@ -18,6 +18,7 @@ def handlers() -> dict[str, Handler]:
         "openings": s3_openings.run,
         "classify": s4_classify.run,
         "people": s5_people.run,
+        "people_search": s5_people.run_search,
         "patterns": s6_patterns.run,
         "verify": s7_verify.run,
         "export": s8_score_export.run,

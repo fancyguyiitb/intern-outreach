@@ -280,11 +280,11 @@ email address (MX + SMTP RCPT probe, catch-all aware) and writes only proven con
 touches `sheets/` or `data/outreach.db` (read-only dedupe/feedback) and has its own venv, DB and port.
 
 ```
-enricher.bat preflight          port-25 test + calibration -> smtp / no_smtp mode
+enricher.bat run --ui           one process per agent (sources, stages, housekeeping) + http://127.0.0.1:8775
+enricher.bat agents | status | budget | export | stop | verify a@b.c
 enricher.bat profile build      resume.pdf -> skills profile
-enricher.bat run --ui           pipeline + http://127.0.0.1:8775
-enricher.bat status | budget | export | pause | resume
 ```
-Outputs: `data/enricher/connections.csv` (everything, with proof) and `data/enricher/connections_ready.csv`
-(emailer format: Name, Company, Email, Status). Plan: `PLAN.md`; docs: `docs/enricher/` (sources, decisions, flows, ops).
+Main input: `Company_contacts.csv` (read-only). Outputs: **`sheets/Enriched_Contacts.csv`** (verified contacts only,
+emailer format; `email.bat --csv sheets\Enriched_Contacts.csv`) and `data/enricher/connections.csv` (everything, with
+its proof level L1 published / L2 delivered / L3 format proven / L4 SMTP / L5-L6 parked). Plan: `PLAN.md`; docs: `docs/enricher/` (sources, decisions, flows, ops).
 Tests: `.venv\Scripts\python -m pytest`.

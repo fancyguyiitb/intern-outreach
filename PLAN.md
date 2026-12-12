@@ -6,6 +6,9 @@ Runs on my laptop (Windows, Ryzen 7 5000, RTX 3050, 16 GB RAM) on native Windows
 
 ---
 
+> **Status 2026-12-12 (v2):** sheet-first (`Company_contacts.csv`), one process per agent, proof ladder (L1-L4) instead of
+> SMTP-only verification, verified output in `sheets/Enriched_Contacts.csv`; see decisions 19-35.
+>
 > **Status 2026-12-11:** built on branch `feat/contact-enricher` as `enricher/` (`enricher.bat`). Where the build deviates from this plan, `docs/enricher/decisions.md` says why. Flows per phase: `docs/enricher/flows/README.md`.
 
 ## 0. Instructions for Claude Code (read first)

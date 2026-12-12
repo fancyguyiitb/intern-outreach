@@ -34,3 +34,23 @@ Every LLM call: `llm.client.LLM.complete` → cache lookup (`llm_cache`) → `Bu
 
 ## Phase 10 — feedback
 `stages.s9_feedback.run_feedback` → `SenderAdapter.pull_events` (final bounces, stop statuses) → `apply_event`: bounce → contact `invalid`, `suppression`, pattern confidence −0.25, 2 bounces/domain → `verifier_reliable=0` + un-exported ready contacts parked; reply/status → `suppressed`.
+
+## v2 — agents, sheet, proof ladder (2026-12-12)
+- `cli.run` → `agents.Supervisor.run`: spawns `enricher agent <name>` per agent (`agents.agent_names`), restarts on exit or stale
+  heartbeat (`_check`, `_kill` with `taskkill /T`, `_release` by real pid), `control:shutdown` stops all (`shutdown` → final `write_all`).
+- `agents.run_agent`: housekeeping = `Orchestrator(stages=[], periodic=True)` (discovery schedule, re-crawls, CSVs, `run_feedback`,
+  `orchestrator.refresh_evidence`); source agent = `Orchestrator(stages=["discover"], source_id=...)` claiming only its own jobs
+  (`Queue.claim(entity_id=)`); stage agent = workers for one stage. Politeness across processes: `Fetcher.polite` → `host_slots`.
+- Sheet: `sources.contacts_sheet.read_contacts_sheet` (name-matched emails, domain votes) → `s1_discover.upsert_company`
+  (wanted flag, people via `common.upsert_person` with `sheet_email`) → resolve (hint first) / openings → classify (wanted: no filter) → people.
+- People: `s5_people.run` → hints → `_from_site` → `_extract_page` (rules `extract.people_rules.extract_people`, LLM fallback with company context;
+  `plausible_person_name`, `title_elsewhere`, `_bucket`) → patterns; few people → job `people_search`.
+- People search (own agent): `s5_people.run_search` → `_from_search` (`search.ddg.DDGSearch`, plain `_queries`; own-domain hits → `_extract_page`;
+  other hits → snippet LLM; LinkedIn/brokers dropped) → patterns if anyone new.
+- Patterns: `s6_patterns.run` → `verify.proof.domain_evidence` (sheet + site + HN + tracker deliveries/bounces) → `store_evidence`
+  → per person: published / sheet address / format address / priors → contacts → verify (re-verify all if the verdict changed).
+- Verify: `s7_verify.run` → `verify.proof.assess` (syntax, disposable, free-mail, tracker bounce, MX, SMTP if `VerifyEngine.smtp_available`,
+  L2/L1/L3/L5/L6) → state → export.
+- Export: `s8_score_export.run` (dedupe incl. people already emailed, L1-L4 only, priority) → `export.csv_writer.write_all`
+  (`assign_canaries`, verified sheet with Status rules, connections.csv).
+- Evidence loop: `SenderAdapter.delivery_records` → `proof.refresh_delivered` → changed domains → patterns (force) → canary confirmed → sheet rows flip.

@@ -10,10 +10,11 @@ import re
 
 from ..context import Context
 from ..db import dumps, loads, now_iso
-from ..extract.names import strip_accents
+from ..extract.names import bucket_for_title, strip_accents
+from ..net.denylist import registrable_domain
 from ..queue import Job
 from ..sources import SOURCE_IDS, DiscoveredCompany
-from .common import upsert_opening
+from .common import upsert_opening, upsert_person
 
 log = logging.getLogger("enricher.discover")
 ID_TO_SOURCE = {v: k for k, v in SOURCE_IDS.items()}
@@ -35,7 +36,7 @@ async def run(ctx: Context, job: Job) -> None:
     for dc in items:
         if not dc.name or len(dc.name) < 2:
             continue
-        if ctx.profile.name_excluded(dc.name) and dc.source != "seed_csv":
+        if ctx.profile.name_excluded(dc.name) and dc.source not in ("seed_csv", "contacts_sheet"):
             skipped += 1
             continue
         cid, is_new = await upsert_company(ctx, dc)
@@ -47,6 +48,19 @@ async def run(ctx: Context, job: Job) -> None:
 
 
 async def _discover(ctx: Context, source: str) -> list[DiscoveredCompany]:
+    if source == "contacts_sheet":
+        from ..sources.contacts_sheet import read_contacts_sheet, sheet_path
+
+        path = sheet_path(ctx.settings)
+        comps, report = read_contacts_sheet(path)
+        await ctx.db.set_meta("source:contacts_sheet:report", dumps(report))
+        if path.exists():
+            await ctx.db.set_meta("source:contacts_sheet:mtime", str(path.stat().st_mtime))
+        if report.get("error"):
+            log.warning("contacts sheet: %s", report["error"])
+        else:
+            log.info("contacts sheet: %s", report)
+        return comps
     if source == "seed_csv":
         from ..sources.seed_csv import mapping_path, read_seed, seed_path
 
@@ -104,8 +118,12 @@ async def upsert_company(ctx: Context, dc: DiscoveredCompany) -> tuple[int, bool
                     break
     src_entry = {"source": dc.source, "url": dc.source_url, "seen_at": ts}
     is_new = row is None
+    sheet = dc.source == "contacts_sheet"
+    hints_for_extra = [] if sheet else dc.people_hints
     if is_new:
-        extra = {"people_hints": dc.people_hints, "notes": dc.notes, "india_only_source": dc.india_only}
+        extra = {"people_hints": hints_for_extra, "notes": dc.notes, "india_only_source": dc.india_only or sheet}
+        if sheet:
+            extra["wanted"] = True
         cid = await ctx.db.execute(
             "INSERT INTO companies(name,domain,website,status,sources,extra,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
             (dc.name.strip()[:200], dc.domain, dc.website, "resolved" if dc.domain else "new", dumps([src_entry]), dumps(extra), ts, ts),
@@ -117,7 +135,7 @@ async def upsert_company(ctx: Context, dc: DiscoveredCompany) -> tuple[int, bool
             sources.append(src_entry)
         extra = loads(row["extra"], {})
         hints = extra.get("people_hints", [])
-        for h in dc.people_hints:
+        for h in hints_for_extra:
             if not any(x.get("full_name", "").lower() == h["full_name"].lower() for x in hints):
                 hints.append(h)
         extra["people_hints"] = hints
@@ -126,10 +144,19 @@ async def upsert_company(ctx: Context, dc: DiscoveredCompany) -> tuple[int, bool
             if v not in (None, "", []) and not notes.get(k):
                 notes[k] = v
         extra["notes"] = notes
-        extra["india_only_source"] = extra.get("india_only_source") or dc.india_only
+        extra["india_only_source"] = extra.get("india_only_source") or dc.india_only or sheet
+        if sheet:
+            extra["wanted"] = True
         fields = {"sources": dumps(sources), "extra": dumps(extra), "updated_at": ts}
+        status = row["status"]
+        if status == "seed" and dc.source != "seed_csv":
+            status = "resolved" if (row["domain"] or dc.domain) else "new"   # an evidence-only seed becomes a real target
+            fields["status"] = status
+        if sheet and status == "rejected" and (row["reject_reason"] or "") in ("not_indian", "no_domain"):
+            status = "resolved" if (row["domain"] or dc.domain) else "new"   # wanted: undo earlier filters
+            fields.update(status=status, reject_reason=None)
         if dc.domain and not row["domain"]:
-            fields.update(domain=dc.domain, status="resolved" if row["status"] == "new" else row["status"])
+            fields.update(domain=dc.domain, status="resolved" if status == "new" else status)
         if dc.website and not row["website"]:
             fields["website"] = dc.website
         cols = ", ".join(f"{k}=?" for k in fields)
@@ -137,7 +164,7 @@ async def upsert_company(ctx: Context, dc: DiscoveredCompany) -> tuple[int, bool
     domain = dc.domain or (row["domain"] if row else None)
     # known emails -> pattern evidence (never contacts to export)
     for ke in dc.known_emails:
-        dom = ke["email"].rsplit("@", 1)[-1]
+        dom = registrable_domain(ke["email"].rsplit("@", 1)[-1])
         await ctx.db.execute(
             "INSERT OR IGNORE INTO known_emails(email,domain,full_name,kind,source,source_url,fetched_at) VALUES(?,?,?,?,?,?,?)",
             (ke["email"], dom, ke.get("full_name"), ke.get("kind"), dc.source, ke.get("source_url"), ts),
@@ -145,16 +172,23 @@ async def upsert_company(ctx: Context, dc: DiscoveredCompany) -> tuple[int, bool
         if ke.get("published") and ke.get("kind") == "personal" and ke.get("full_name") and domain and dom == domain:
             # a person who published their own work address (HN post): keep both the person and the address
             await _published_person(ctx, cid, ke, ts)
+    if sheet and dc.domain:
+        await ctx.db.execute("UPDATE companies SET email_domain=COALESCE(email_domain, ?) WHERE id=?", (dc.domain, cid))
+    if sheet:
+        for h in dc.people_hints:
+            await upsert_person(ctx, cid, h["full_name"], h.get("title"), bucket_for_title(h.get("title")), h["source_url"],
+                                evidence="listed in my contacts sheet", confidence=0.9, origin="sheet", sheet_email=h.get("sheet_email"))
     if dc.opening:
         await upsert_opening(ctx, cid, dc.opening)
     if dc.source == "seed_csv" and not ctx.settings.sources.seed_enqueue:
         if is_new:
             await ctx.db.execute("UPDATE companies SET status='seed', updated_at=? WHERE id=?", (ts, cid))
         return cid, is_new
+    prio = 8 if sheet and domain else (5 if dc.opening or sheet else 0)
     if domain:
-        await ctx.queue.enqueue("openings", "company", cid, priority=5 if dc.opening else 0)
+        await ctx.queue.enqueue("openings", "company", cid, priority=prio)
     else:
-        await ctx.queue.enqueue("resolve_domain", "company", cid, priority=5 if dc.opening else 0)
+        await ctx.queue.enqueue("resolve_domain", "company", cid, priority=prio)
     return cid, is_new
 
 

@@ -4,10 +4,11 @@
 
 concurrency:
   discover: 2
-  resolve_domain: 6
-  openings: 6
-  classify: 4          # bounded by OpenAI rate limits
-  people: 4
+  resolve_domain: 8
+  openings: 8
+  classify: 6          # bounded by OpenAI rate limits
+  people: 8
+  people_search: 1     # web search is rate-limited to one query per 8 s anyway
   patterns: 6
   verify: 3            # plus the per-MX lock below: one connection per mail server at a time
   export: 2
@@ -39,7 +40,8 @@ resolve:
   guess_tlds: [com, in, ai, io, co, co.in, tech, app]
 
 smtp:
-  mode: smtp            # smtp | no_smtp  (set by `enricher preflight`)
+  mode: auto            # auto (probe only while port 25 is reachable, re-checked every few hours) | smtp | no_smtp
+  recheck_hours: 3
   helo_name: ""         # empty -> this machine's host name (honest identity)
   mail_from: ""         # empty -> GMAIL_ADDRESS from .env (an address I own)
   timeout_s: 20
@@ -51,7 +53,7 @@ smtp:
   provider_block_pause_hours: 6
 
 budgets:
-  openai_monthly_usd: 4.00
+  openai_monthly_usd: 20.00
   brave_monthly_queries: 1000
   hunter_monthly_credits: 50
   daily_multiplier: 1.5       # daily soft cap = monthly / days-in-month * this
@@ -102,6 +104,7 @@ recrawl:
 
 export:
   csv_every_min: 15
+  enriched_sheet: sheets/Enriched_Contacts.csv   # emailer format, verified contacts only (L1-L4)
   feedback_every_min: 30
   dedupe_sheets: [sheets/Company_DB.csv, sheets/Startup_Contacts.csv]
   tracker_db: data/outreach.db     # read-only: existing contacts + bounces/replies
@@ -117,6 +120,7 @@ ui:
 
 sources:
   seed_csv: sheets/Company_DB.csv            # my existing contact list (read-only)
+  contacts_sheet: Company_contacts.csv       # companies + people to enrich (read-only); all its companies are wanted
   seed_mapping: data/enricher/seed_mapping.yaml
   seed_enqueue: false       # seed companies give pattern evidence only; flip to true to enrich them as well
   funding_news: [entrackr, inc42]
@@ -124,3 +128,31 @@ sources:
   hn_months: 2
   hn_max_llm_comments: 120
   yc_min_batch_year: 2021
+
+search:
+  provider: ddg          # ddg (html.duckduckgo.com, robots allows; no key) | brave (BRAVE_API_KEY) | none
+  per_request_interval_s: 8
+  max_queries_per_day: 250
+  pause_on_block_hours: 12
+  queries_per_company: 2
+  resolve_daily_share: 80   # of max_queries_per_day, usable by domain resolution
+  people_search_below: 5    # search for people only if the company's own site gave fewer than this
+
+proof:
+  min_examples: 3          # named examples that must agree before a domain format counts as proven (L3)
+  min_agreement: 0.8
+  delivered_counts_double: true   # an address your tracker delivered without a bounce counts as 2 examples
+  delivered_after_hours: 72
+  canary: true             # one address per not-yet-confirmed domain first; the rest wait in the sheet
+
+people:
+  max_pages_per_company: 8
+  max_per_company: 25
+
+agents:
+  # one OS process per agent; `enricher run` supervises them. Stage agents run `concurrency.<stage>` workers.
+  sources: [contacts_sheet, internshala, naukri, funding_news, yc, hn_hiring]
+  stages: [resolve_domain, openings, classify, people, people_search, patterns, verify, export]
+  heartbeat_s: 10
+  stale_after_s: 120
+  restart_backoff_s: [5, 15, 60, 300]

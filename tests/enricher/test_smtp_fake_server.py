@@ -57,6 +57,7 @@ def smtp_server():
 
 def _engine(settings, db, ctrl, handler, monkeypatch):
     settings.smtp.port = ctrl.port
+    settings.smtp.mode = "smtp"
     settings.smtp.mail_from = "me@example.test"
     settings.smtp.helo_name = "test.local"
 

@@ -23,6 +23,7 @@ KIND_TYPES = {
     "json": ("application/json", "text/json", "application/vnd.api+json", "text/plain", "application/javascript"),
     "xml": ("application/xml", "text/xml", "application/rss+xml", "application/atom+xml", "text/plain"),
     "any": ("text/", "application/json", "application/xml", "application/xhtml", "application/rss", "application/atom"),
+    "search": ("text/html",),
 }
 
 
@@ -83,7 +84,7 @@ class Fetcher:
                      "Accept": "text/html,application/xhtml+xml,application/json,application/xml;q=0.9,*/*;q=0.5"},
             timeout=httpx.Timeout(f.timeout_s, connect=10),
             follow_redirects=True,
-            http2=True,
+            http2=False,   # httpx+h2 raises ProtocolError (SEND_SETTINGS in state CLOSED) under concurrent use
             limits=httpx.Limits(max_connections=64, max_keepalive_connections=16),
             max_redirects=6,
         )
@@ -100,6 +101,46 @@ class Fetcher:
         self.denylist.check(url)
         if robots and not await self.robots.allowed(url):
             raise RobotsDisallowed(f"robots.txt disallows {url}")
+
+    async def _global_wait(self, key: str) -> None:
+        """Politeness shared by every process: one row per host in host_slots holds the next free moment."""
+        if self.db is None:
+            return
+        import asyncio
+        import time
+
+        iv = self.limiter.interval_for(key)
+        if iv <= 0:
+            return
+        now = time.time()
+        try:
+            row = await self.db.execute_returning(
+                "INSERT INTO host_slots(host,next_at) VALUES(?,?) ON CONFLICT(host) DO UPDATE SET next_at=MAX(host_slots.next_at, ?)+? RETURNING next_at",
+                (key, now + iv, now, iv),
+            )
+        except Exception as exc:  # never fail a fetch over the politeness table
+            log.debug("host_slots: %s", exc)
+            return
+        if row:
+            wait = (row["next_at"] - iv) - time.time()
+            if wait > 0:
+                await asyncio.sleep(min(wait, 120))
+
+    class _Polite:
+        def __init__(self, f: "Fetcher", key: str):
+            self.f, self.key = f, key
+            self.slot = f.limiter.slot(key)
+
+        async def __aenter__(self):
+            await self.slot.__aenter__()
+            await self.f._global_wait(self.key)
+            return self
+
+        async def __aexit__(self, *exc):
+            await self.slot.__aexit__(*exc)
+
+    def polite(self, key: str) -> "Fetcher._Polite":
+        return Fetcher._Polite(self, key)
 
     async def _log(self, url: str, status: int, nbytes: int, kind: str) -> None:
         if self.db is None:
@@ -154,7 +195,7 @@ class Fetcher:
             if cached["last_modified"]:
                 hdrs["If-Modified-Since"] = cached["last_modified"]
 
-        async with self.limiter.slot(key):
+        async with self.polite(key):
             self.requests += 1
             try:
                 async with self.client.stream("GET", url, headers=hdrs) as r:
@@ -216,7 +257,7 @@ class Fetcher:
         """Does the site answer? Returns (ok, final_url). Used for domain guessing."""
         try:
             self.denylist.check(url)
-            async with self.limiter.slot(urlparse(url).netloc.lower()):
+            async with self.polite(urlparse(url).netloc.lower()):
                 r = await self.client.get(url, headers={"Range": "bytes=0-2048"}, timeout=8)
             await self._log(url, r.status_code, 0, "probe")
             return r.status_code < 400, str(r.url)

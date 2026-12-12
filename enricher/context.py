@@ -97,10 +97,15 @@ async def build_context(settings: Settings | None = None) -> Context:
     search: SearchProvider = NullSearch()
     import os
 
-    if os.getenv("BRAVE_API_KEY", "").strip():
+    prov = settings.search.provider
+    if prov == "brave" and os.getenv("BRAVE_API_KEY", "").strip():
         from .search.brave import BraveSearch
 
         search = BraveSearch(budget, denylist, db)
+    elif prov == "ddg":
+        from .search.ddg import DDGSearch
+
+        search = DDGSearch(settings, fetcher, db, denylist)
     prober = SmtpProber(settings, db)
     verifier = VerifyEngine(settings, db, prober)
     hunter = Hunter(budget)

@@ -113,7 +113,8 @@ async def run_preflight(settings: Settings, db: Database, calibration_path: Path
 
 
 def persist(settings: Settings, rep: PreflightReport) -> Path:
-    write_local_setting(settings, "smtp.mode", rep.mode)
+    # `auto` lets the verify agent start probing by itself whenever this laptop is on a network with port 25
+    write_local_setting(settings, "smtp.mode", "auto")
     docs = ROOT / "docs" / "enricher" / "decisions.md"
     docs.parent.mkdir(parents=True, exist_ok=True)
     s = rep.summary()

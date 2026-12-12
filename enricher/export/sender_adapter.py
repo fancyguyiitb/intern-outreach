@@ -25,7 +25,21 @@ STOP_STATUSES = {"replied", "interested", "interviewing", "offer", "dead_end", "
 class Existing:
     emails: set[str] = field(default_factory=set)
     name_domain: set[tuple[str, str]] = field(default_factory=set)
+    contacted_name_company: set[tuple[str, str]] = field(default_factory=set)   # people my tracker already emailed (any address)
     loaded_at: float = 0.0
+
+
+def norm_person(name: str) -> str:
+    import re
+
+    return re.sub(r"[^a-z]+", " ", (name or "").lower()).strip()
+
+
+def norm_company(name: str) -> str:
+    import re
+
+    s = re.sub(r"\b(private|pvt|limited|ltd|llp|inc|technologies|technology|solutions|india|the)\b", " ", (name or "").lower())
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
 @dataclass
@@ -76,18 +90,54 @@ class SenderAdapter:
         con = connect_readonly(self._tracker_db())
         if con is not None:
             try:
-                for r in con.execute("SELECT email, name FROM contacts"):
+                have = {r["name"] for r in con.execute("PRAGMA table_info(contacts)")}
+                cols = ", ".join(c if c in have else f"NULL AS {c}" for c in ("email", "name", "company", "status", "first_sent_at"))
+                for r in con.execute(f"SELECT {cols} FROM contacts"):
                     e = (r["email"] or "").lower()
                     if e:
                         ex.emails.add(e)
                         if r["name"] and not is_free_mail(e):
                             ex.name_domain.add((r["name"].strip().lower(), registrable_domain(email_domain(e))))
+                        if r["name"] and (r["first_sent_at"] or (r["status"] or "null") != "null"):
+                            ex.contacted_name_company.add((norm_person(r["name"]), norm_company(r["company"] or "")))
             except Exception as exc:
                 log.warning("tracker db read failed: %s", exc)
             finally:
                 con.close()
         SenderAdapter._cache = ex
         return ex
+
+    def delivery_records(self, after_hours: int = 72) -> list[dict]:
+        """Addresses my tracker emailed: state 'delivered' (sent > after_hours ago, no bounce) or 'bounced'
+        (address not found / domain unreachable). Read-only."""
+        from datetime import datetime, timedelta, timezone
+
+        con = connect_readonly(self._tracker_db())
+        if con is None:
+            return []
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=after_hours)).isoformat(timespec="seconds")
+        out: list[dict] = []
+        try:
+            cols = {r["name"] for r in con.execute("PRAGMA table_info(contacts)")}
+            sel = ", ".join(c if c in cols else f"NULL AS {c}" for c in ("email", "name", "status", "first_sent_at", "delivery"))
+            q = f"SELECT {sel} FROM contacts"
+            for r in con.execute(q):
+                e = (r["email"] or "").strip().lower()
+                if not e or "@" not in e:
+                    continue
+                dl = r["delivery"] or ""
+                status = r["status"] or "null"
+                if status == "bounced" or dl in ("bounced_not_found", "bounced_unreachable"):
+                    out.append({"email": e, "name": r["name"], "sent_at": r["first_sent_at"], "state": "bounced"})
+                elif dl.startswith("bounced") or dl in ("delayed", "sent_unseen"):
+                    continue  # blocked / mailbox full / still retrying: says nothing either way
+                elif r["first_sent_at"] and r["first_sent_at"] <= cutoff and (dl in ("delivered", "replied") or status != "null"):
+                    out.append({"email": e, "name": r["name"], "sent_at": r["first_sent_at"], "state": "delivered"})
+        except Exception as exc:
+            log.warning("tracker delivery read failed: %s", exc)
+        finally:
+            con.close()
+        return out
 
     def pull_events(self, since: str | None) -> list[Event]:
         """Final bounces (messages.direction='bounce' AND bounce_final=1) and stop statuses from the tracker."""

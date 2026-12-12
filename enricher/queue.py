@@ -62,13 +62,18 @@ class Queue:
         row = await self.db.execute_returning(sql, (stage, entity_type, entity_id, priority, ra, ts, ts))
         return row is not None
 
-    async def claim(self, stage: str, worker_id: str) -> Job | None:
+    async def claim(self, stage: str, worker_id: str, entity_id: int | None = None) -> Job | None:
+        """Atomically take the best runnable job of `stage` (optionally only for one entity, e.g. one source)."""
         ts = now_iso()
+        extra, params = "", [worker_id, ts, ts, stage, ts]
+        if entity_id is not None:
+            extra = " AND entity_id=?"
+            params.append(entity_id)
         row = await self.db.execute_returning(
             "UPDATE jobs SET status='running', locked_by=?, locked_at=?, updated_at=? "
-            "WHERE id = (SELECT id FROM jobs WHERE stage=? AND status IN ('queued','failed') AND run_after<=? "
-            "ORDER BY priority DESC, id LIMIT 1) RETURNING *",
-            (worker_id, ts, ts, stage, ts),
+            "WHERE id = (SELECT id FROM jobs WHERE stage=? AND status IN ('queued','failed') AND run_after<=?" + extra +
+            " ORDER BY priority DESC, id LIMIT 1) AND status IN ('queued','failed') RETURNING *",
+            tuple(params),
         )
         return Job.from_row(row) if row else None
 

@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from ..context import Context
 from ..db import now_iso, utcnow
-from ..export.sender_adapter import SenderAdapter
+from ..export.sender_adapter import SenderAdapter, norm_company, norm_person
 from ..net.fetcher import days_ago
 from ..queue import Job
 from ..stages.s5_people import BUCKET_RANK
@@ -28,7 +28,7 @@ async def compute_priority(ctx: Context, ct: dict, company: dict, person: dict |
     best = await ctx.db.scalar("SELECT MAX(role_match) FROM openings WHERE company_id=?", (company["id"],), 0.0) or 0.0
     targets = ctx.profile.targets_for(company.get("company_type") or "unknown")
     fit = contact_fit(person["role_bucket"] if person else None, targets) if ct["contact_type"] == "person" else 0.25
-    econf = 1.0 if ct["verify_result"] == "valid" else (ct.get("email_confidence") or 0.5)
+    econf = {"L4": 1.0, "L2": 0.95, "L1": 0.9, "L3": 0.8}.get(ct.get("evidence_level") or "", ct.get("email_confidence") or 0.3)
     return round(w.company_score * (company.get("company_score") or 0.0) + w.best_role_match * float(best) + w.contact_fit * fit + w.email_confidence * econf, 4)
 
 
@@ -55,6 +55,12 @@ async def run(ctx: Context, job: Job) -> None:
         await ctx.db.execute("UPDATE contacts SET state='suppressed', export_blocked='same person already in sender', updated_at=? WHERE id=?", (ts, ct["id"]))
         ctx.bump("export.dup_sender")
         return
+    if person and (norm_person(person["full_name"]), norm_company(company["name"])) in existing.contacted_name_company:
+        await ctx.db.execute("UPDATE contacts SET state='suppressed', export_blocked='already emailed this person (another address)', updated_at=? WHERE id=?", (ts, ct["id"]))
+        ctx.bump("export.dup_person")
+        return
+    if (ct.get("evidence_level") or "") not in ("L1", "L2", "L3", "L4"):
+        return  # only proven contacts are exported
     # stale verification -> verify again before it can be exported
     age = days_ago(ct.get("verified_at"))
     if age is not None and age > ctx.settings.scoring.reverify_days and ct["origin"] != "published":

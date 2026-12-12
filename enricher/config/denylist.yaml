@@ -17,6 +17,17 @@ denied:
   - github.com          # no email harvesting from GitHub (acceptable use policy)
   - facebook.com
   - instagram.com
+  - theorg.com          # people-data brokers / org-chart scrapers
+  - theofficialboard.com
+  - rocketreach.com
+  - craft.co
+  - zoominfo.co
+  - signalhire.com
+  - contactout.com
+  - lusha.com
+  - leadiq.com
+  - crunchbase.com
+  - tracxn.com
 
 # Hosts allowed only on these path prefixes (regular expressions, matched against the path).
 # Everything else on these hosts is treated as denied. Only sources/jobboards uses them.
@@ -32,6 +43,16 @@ restricted:
 # Search results from these hosts are discarded before parsing; never used as a source_url.
 search_discard:
   - linkedin.com
+  - theorg.com
+  - theofficialboard.com
+  - craft.co
+  - signalhire.com
+  - contactout.com
+  - lusha.com
+  - crunchbase.com
+  - tracxn.com
+  - zaubacorp.com
+  - ambitionbox.com
   - lnkd.in
   - glassdoor.com
   - indeed.com

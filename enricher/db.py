@@ -146,13 +146,34 @@ CREATE TABLE IF NOT EXISTS suppression (
   email_or_domain TEXT PRIMARY KEY, reason TEXT, ts TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS agents (
+  name TEXT PRIMARY KEY, pid INTEGER, kind TEXT, status TEXT, started_at TEXT, heartbeat TEXT,
+  done INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, last_error TEXT, restarts INTEGER NOT NULL DEFAULT 0,
+  note TEXT
+);
+CREATE TABLE IF NOT EXISTS host_slots (host TEXT PRIMARY KEY, next_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS delivered (
+  email TEXT PRIMARY KEY, domain TEXT NOT NULL, full_name TEXT, sent_at TEXT, state TEXT NOT NULL, checked_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS delivered_domain ON delivered(domain);
 CREATE TABLE IF NOT EXISTS source_items (
   url TEXT PRIMARY KEY, source TEXT NOT NULL, processed_at TEXT NOT NULL, note TEXT
 );
 """
 
 # columns added after the first version: (table, column, type)
-MIGRATIONS: list[tuple[str, str, str]] = []
+MIGRATIONS: list[tuple[str, str, str]] = [
+    ("contacts", "evidence_level", "TEXT"),        # L1 published | L2 delivered | L3 pattern-proven | L4 verified | L5 likely | L6 guess
+    ("contacts", "evidence_detail", "TEXT"),
+    ("contacts", "canary", "INTEGER"),             # 1 = send first for its domain; 0 = wait for the canary
+    ("companies", "email_domain", "TEXT"),         # where employees' addresses live, when it differs from the website (go-mmt.com)
+    ("people", "sheet_email", "TEXT"),             # work address listed for this person in my sheet (name-matched)
+    ("people", "origin", "TEXT"),                  # sheet | site | search | source_hint | hn
+    ("email_patterns", "examples", "INTEGER"),     # named examples explaining the pattern (delivered ones may count double)
+    ("email_patterns", "delivered", "INTEGER"),    # tracker-delivered addresses that follow the pattern
+    ("email_patterns", "bad_pattern", "TEXT"),     # a pattern that bounced here: never proven again
+    ("email_patterns", "confirmed", "INTEGER"),    # 1 once a pattern address was delivered (canary passed)
+]
 
 
 def utcnow() -> datetime:
@@ -214,20 +235,49 @@ class Database:
         assert self._con is not None, "Database not opened"
         return self._con
 
+    # Every statement runs as ONE call on aiosqlite's worker thread (execute + fetch + close together).
+    # Several async workers share this connection; if a SELECT were left half-read while another worker
+    # wrote on the same connection, SQLite would have to upgrade that read snapshot to a write after a
+    # different process committed, which fails at once with "database is locked" (no busy wait). Doing
+    # the whole statement in one call means no read transaction is ever left open between awaits.
+    async def _run(self, fn, *args):
+        delay = 0.05
+        for attempt in range(8):
+            try:
+                return await self.con._execute(fn, *args)  # one hop to the connection's thread
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc) and "busy" not in str(exc) or attempt == 7:
+                    raise
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 2.0)
+
+    def _sync_fetch(self, sql: str, params: tuple, one: bool):
+        conn = self.con._conn
+        cur = conn.execute(sql, params)
+        try:
+            return cur.fetchone() if one else cur.fetchall()
+        finally:
+            cur.close()
+
+    def _sync_write(self, sql: str, params: tuple, returning: bool):
+        conn = self.con._conn
+        cur = conn.execute(sql, params)
+        try:
+            if returning:
+                rows = cur.fetchall()   # consume the statement completely
+                return rows[0] if rows else None
+            if sql.lstrip()[:6].upper() == "INSERT":
+                return cur.lastrowid
+            return cur.rowcount
+        finally:
+            cur.close()
+
     # -- reads ---------------------------------------------------------------------------------
     async def fetchone(self, sql: str, params: Iterable[Any] = ()) -> aiosqlite.Row | None:
-        cur = await self.con.execute(sql, tuple(params))
-        try:
-            return await cur.fetchone()
-        finally:
-            await cur.close()
+        return await self._run(self._sync_fetch, sql, tuple(params), True)
 
     async def fetchall(self, sql: str, params: Iterable[Any] = ()) -> list[aiosqlite.Row]:
-        cur = await self.con.execute(sql, tuple(params))
-        try:
-            return list(await cur.fetchall())
-        finally:
-            await cur.close()
+        return list(await self._run(self._sync_fetch, sql, tuple(params), False))
 
     async def scalar(self, sql: str, params: Iterable[Any] = (), default: Any = None) -> Any:
         row = await self.fetchone(sql, params)
@@ -239,23 +289,16 @@ class Database:
     async def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
         """Run one write; returns lastrowid for INSERTs, rowcount for everything else."""
         async with self._write_lock:
-            cur = await self.con.execute(sql, tuple(params))
-            is_insert = sql.lstrip()[:6].upper() == "INSERT"
-            rid = cur.lastrowid if is_insert else cur.rowcount
-            await cur.close()
-            return rid
+            return await self._run(self._sync_write, sql, tuple(params), False)
 
     async def execute_returning(self, sql: str, params: Iterable[Any] = ()) -> aiosqlite.Row | None:
         async with self._write_lock:
-            cur = await self.con.execute(sql, tuple(params))
-            try:
-                return await cur.fetchone()
-            finally:
-                await cur.close()
+            return await self._run(self._sync_write, sql, tuple(params), True)
 
     async def executemany(self, sql: str, rows: Iterable[Iterable[Any]]) -> None:
         async with self._write_lock:
-            await self.con.executemany(sql, [tuple(r) for r in rows])
+            data = [tuple(r) for r in rows]
+            await self._run(lambda: self.con._conn.executemany(sql, data).close())
 
     class _Tx:
         def __init__(self, db: "Database"):

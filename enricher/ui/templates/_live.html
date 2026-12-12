@@ -1,11 +1,16 @@
 {% if budget_note %}<div class="banner">Budget cap hit: {{ budget_note }}. LLM stages pause until the cap allows.</div>{% endif %}
 {% if paused_all %}<div class="banner">All stages are paused.</div>{% endif %}
 {% for b, until in boards.items() if until %}<div class="banner">{{ b }} paused until {{ until }} (blocked or daily budget).</div>{% endfor %}
+{% if ddg_paused %}<div class="banner">Web search paused until {{ ddg_paused }} (blocked or daily cap).</div>{% endif %}
 <div class="grid">
  <div class="card"><h2>Runner</h2>
-  <div>heartbeat: {% if heartbeat %}<span class="ok">{{ heartbeat }}</span>{% else %}<span class="bad">not running</span>{% endif %}</div>
+  <div>supervisor: {% if supervisor %}<span class="ok">{{ supervisor }}</span>{% else %}<span class="bad">not running</span>{% endif %}</div>
+  <div>port 25: <span class="{{ 'ok' if port25=='open' else 'warn' }}">{{ port25 }}</span> <small>{{ port25_checked or '' }}</small></div>
   <div class="muted">last CSV write: {{ last_csv or '-' }}</div>
-  <div class="muted">stats: {{ stats }}</div>
+ </div>
+ <div class="card"><h2>Proof levels</h2>
+  {% for k in ['L1','L2','L3','L4','L5','L6','-'] if levels.get(k) %}<span class="pill {{ 'ok' if k in ('L1','L2','L3','L4') else '' }}">{{ k }} {{ levels[k] }}</span> {% endfor %}
+  <div class="muted" style="margin-top:6px">L1 published · L2 delivered · L3 format proven · L4 SMTP · L5/L6 parked</div>
  </div>
  <div class="card"><h2>Companies</h2>
   {% for k,v in companies.items() %}<span class="pill">{{ k }} {{ v }}</span> {% endfor %}
@@ -15,6 +20,11 @@
   {% for k,v in contacts.items() %}<span class="pill {{ 'ok' if k in ('ready','exported') else ('warn' if k=='parked' else '') }}">{{ k }} {{ v }}</span> {% endfor %}
  </div>
 </div>
+<div class="card" style="margin-top:14px"><h2>Agents</h2>
+<table><tr><th>agent</th><th>status</th><th class="num">pid</th><th class="num">heartbeat</th><th class="num">jobs done</th><th class="num">errors</th><th class="num">restarts</th><th>last error</th></tr>
+{% for a in agents %}<tr><td>{{ a.name }}</td><td><span class="{{ 'ok' if a.alive else 'bad' }}">{{ a.status or 'not started' }}</span></td><td class="num">{{ a.pid or '' }}</td>
+<td class="num">{{ (a.beat_s|string + ' s ago') if a.beat_s is not none else '-' }}</td><td class="num">{{ a.done or 0 }}</td><td class="num">{{ a.errors or 0 }}</td><td class="num">{{ a.restarts or 0 }}</td>
+<td style="font-size:12px">{{ (a.last_error or '')[:90] }}</td></tr>{% endfor %}</table></div>
 <div class="card" style="margin-top:14px"><h2>Stages</h2>
 <table><tr><th>stage</th><th class="num">queued</th><th class="num">running</th><th class="num">failed (retry)</th><th class="num">done</th><th class="num">dead</th><th class="num">done / 1h</th><th></th></tr>
 {% for s in stages %}{% set c = counts.get(s, {}) %}

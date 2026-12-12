@@ -27,34 +27,82 @@ async def _seed(db, *, email="priya.sharma@acme.in", state="ready", person=True)
     return cid, pid, ctid
 
 
-async def test_csv_writer_columns_and_ready_status_preserved(settings, db):
+async def _level(db, email, level, canary=None):
+    await db.execute("UPDATE contacts SET evidence_level=?, canary=? WHERE email=?", (level, canary, email))
+
+
+async def test_csv_writer_columns_and_sheet_status_preserved(settings, db):
     await _seed(db)
+    await _level(db, "priya.sharma@acme.in", "L1")
     await _seed(db, email="parked@acme.in", state="parked")
+    await _level(db, "parked@acme.in", "L5")
     res = await write_all(settings, db)
-    assert res["connections_written"] and res["ready_added"] == 1
+    assert res["connections_written"] and res["sheet_added"] == 1
     with settings.connections_csv.open(encoding="utf-8-sig", newline="") as fh:
         rows = list(csv.DictReader(fh))
     assert list(rows[0].keys()) == COLUMNS and rows[0]["email"] == "priya.sharma@acme.in" and rows[0]["state"] == "exported"
-    assert rows[1]["state"] == "parked" and "Raised $2M" in rows[0]["personalization_hooks"] and "Backend Intern" in rows[0]["personalization_hooks"]
+    assert rows[0]["evidence_level"] == "L1" and rows[1]["state"] == "parked"
+    assert "Raised $2M" in rows[0]["personalization_hooks"] and "Backend Intern" in rows[0]["personalization_hooks"]
     with settings.ready_csv.open(encoding="utf-8-sig", newline="") as fh:
-        ready = list(csv.DictReader(fh))
-    assert list(ready[0].keys()) == READY_COLUMNS and ready == [{"Name": "Priya Sharma", "Company": "Acme Labs", "Email": "priya.sharma@acme.in", "Status": "null"}]
-    # the emailer writes a Status; our next write must keep it and only append new rows
-    ready[0]["Status"] = "email_sent"
+        sheet = list(csv.DictReader(fh))
+    assert list(sheet[0].keys()) == READY_COLUMNS
+    assert sheet == [{"Name": "Priya Sharma", "Company": "Acme Labs", "Email": "priya.sharma@acme.in", "Status": "null"}]
+    # the emailer writes a Status; our next write keeps it and only appends new proven rows
+    sheet[0]["Status"] = "email_sent"
     with settings.ready_csv.open("w", encoding="utf-8-sig", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=READY_COLUMNS)
         w.writeheader()
-        w.writerows(ready)
+        w.writerows(sheet)
     await _seed(db, email="rohit@acme.in")
+    await _level(db, "rohit@acme.in", "L4")
     res2 = await write_all(settings, db)
-    assert res2["ready_added"] == 1
+    assert res2["sheet_added"] == 1
     with settings.ready_csv.open(encoding="utf-8-sig", newline="") as fh:
-        ready2 = {r["Email"]: r["Status"] for r in csv.DictReader(fh)}
-    assert ready2 == {"priya.sharma@acme.in": "email_sent", "rohit@acme.in": "null"}
+        got = {r["Email"]: r["Status"] for r in csv.DictReader(fh)}
+    assert got == {"priya.sharma@acme.in": "email_sent", "rohit@acme.in": "null"}
+
+
+async def test_unproven_contacts_never_reach_the_sheet(settings, db):
+    for i, lvl in enumerate(["L5", "L6", None]):
+        await _seed(db, email=f"p{i}@acme.in")
+        await _level(db, f"p{i}@acme.in", lvl)
+    res = await write_all(settings, db)
+    assert res["sheet_added"] == 0
+    with settings.ready_csv.open(encoding="utf-8-sig", newline="") as fh:
+        assert list(csv.DictReader(fh)) == []
+
+
+async def test_canary_holds_then_releases_then_withdraws(settings, db):
+    ts = now_iso()
+    await db.execute("INSERT INTO email_patterns(domain,pattern,confirmed,created_at,updated_at) VALUES('beta.in','{first}.{last}',0,?,?)", (ts, ts))
+    ids = []
+    for i, prio in enumerate([0.9, 0.5, 0.4]):
+        _, _, cid = await _seed(db, email=f"user{i}@beta.in")
+        await db.execute("UPDATE contacts SET evidence_level='L3', priority=? WHERE id=?", (prio, cid))
+        ids.append(cid)
+    await write_all(settings, db)
+    with settings.ready_csv.open(encoding="utf-8-sig", newline="") as fh:
+        st = {r["Email"]: r["Status"] for r in csv.DictReader(fh)}
+    assert st == {"user0@beta.in": "null", "user1@beta.in": "wait_canary", "user2@beta.in": "wait_canary"}
+    # canary delivered -> domain confirmed -> the waiting rows become sendable
+    await db.execute("UPDATE email_patterns SET confirmed=1 WHERE domain='beta.in'")
+    res = await write_all(settings, db)
+    assert res["status_flipped"] == 2
+    with settings.ready_csv.open(encoding="utf-8-sig", newline="") as fh:
+        st = {r["Email"]: r["Status"] for r in csv.DictReader(fh)}
+    assert set(st.values()) == {"null"}
+    # a contact that loses its proof before being emailed is withdrawn, never silently left as "null"
+    await db.execute("UPDATE contacts SET state='parked', evidence_level='L5' WHERE id=?", (ids[2],))
+    res = await write_all(settings, db)
+    assert res["withdrawn"] == 1
+    with settings.ready_csv.open(encoding="utf-8-sig", newline="") as fh:
+        st = {r["Email"]: r["Status"] for r in csv.DictReader(fh)}
+    assert st["user2@beta.in"] == "withdrawn" and st["user0@beta.in"] == "null"
 
 
 async def test_locked_csv_is_skipped_not_fatal(settings, db, monkeypatch):
     await _seed(db)
+    await _level(db, "priya.sharma@acme.in", "L1")
     real_replace = os.replace
 
     def locked(src, dst):
@@ -64,7 +112,7 @@ async def test_locked_csv_is_skipped_not_fatal(settings, db, monkeypatch):
 
     monkeypatch.setattr(os, "replace", locked)
     res = await write_all(settings, db)
-    assert res["connections_written"] is False and res["ready_written"] is True
+    assert res["connections_written"] is False and res["sheet_written"] is True
 
 
 def test_sender_adapter_reads_sheets_and_tracker_readonly(settings, tmp_path):
@@ -138,6 +186,7 @@ async def test_export_stage_dedupes_against_sender(settings, db, tmp_path, monke
     SenderAdapter._cache = None
     cid, pid, dup = await _seed(db, email="dup@acme.in")
     cid2, pid2, fresh = await _seed(db, email="fresh@acme.in")
+    await db.execute("UPDATE contacts SET evidence_level='L3' WHERE id IN (?,?)", (dup, fresh))
 
     class Ctx:
         pass

@@ -45,6 +45,43 @@ class VerifyEngine:
         self.settings = settings
         self.db = db
         self.prober = prober
+        import asyncio
+
+        self._avail_lock = asyncio.Lock()
+
+    async def smtp_available(self) -> bool:
+        """mode smtp -> yes; no_smtp -> no; auto -> port 25 reachable right now (checked every recheck_hours,
+        result shared through the meta table so the dashboard and other agents see it)."""
+        mode = self.settings.smtp.mode
+        if mode == "smtp":
+            return True
+        if mode != "auto":
+            return False
+        if not self.prober.mail_from:
+            return False
+        async with self._avail_lock:
+            state = await self.db.get_meta("smtp:port25")
+            checked = await self.db.get_meta("smtp:port25_checked_at")
+            from ..net.fetcher import days_ago
+
+            age_h = (days_ago(checked) or 1e9) * 24 if checked else 1e9
+            if state and age_h < self.settings.smtp.recheck_hours:
+                return state == "open"
+            ok = False
+            for dom in ("gmail.com", "outlook.com"):
+                mx = await lookup_mx(dom)
+                if mx.primary:
+                    reachable, _ = await self.prober.banner(mx.primary, timeout=8)
+                    if reachable:
+                        ok = True
+                        break
+            prev = state
+            await self.db.set_meta("smtp:port25", "open" if ok else "closed")
+            await self.db.set_meta("smtp:port25_checked_at", now_iso())
+            if prev and prev != ("open" if ok else "closed"):
+                await self.db.set_meta("smtp:port25_changed_at", now_iso())
+                log.warning("port 25 is now %s", "OPEN: SMTP verification active" if ok else "closed: proof ladder only")
+            return ok
 
     async def domain_info(self, domain: str, *, refresh_hours: int = 24 * 7) -> tuple[MXResult | None, dict]:
         """MX + provider + catch-all status for a domain, cached in email_patterns."""
@@ -108,8 +145,8 @@ class VerifyEngine:
         if not info.get("verifier_reliable", 1):
             return Verdict("unknown", "domain marked unreliable after bounces", "parked")
 
-        if self.settings.smtp.mode != "smtp":
-            return Verdict("unknown", "no_smtp mode: port 25 not usable from this network",
+        if not await self.smtp_available():
+            return Verdict("unknown", "no_smtp: port 25 not usable from this network",
                            state_for("unknown", origin=origin, mx_ok=True))
 
         is_ca = await self.ensure_catchall(domain, info, mx)

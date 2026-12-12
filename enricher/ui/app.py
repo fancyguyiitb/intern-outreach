@@ -2,6 +2,7 @@
 Runs inside `enricher run --ui` or on its own (`enricher ui`); control goes through the meta table."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -39,7 +40,22 @@ def create_app(ctx, orch: Orchestrator | None) -> FastAPI:
         boards = {}
         for name in ("internshala", "naukri"):
             boards[name] = await db.get_meta(f"jobboard:{name}:paused_until")
+        from ..agents import agent_names
+        from ..net.fetcher import days_ago
+
+        arows = {r["name"]: dict(r) for r in await db.fetchall("SELECT * FROM agents")}
+        agents = []
+        for n in agent_names(ctx.settings):
+            r = arows.get(n, {"name": n})
+            age = days_ago(r.get("heartbeat")) if r.get("heartbeat") else None
+            r["beat_s"] = int(age * 86400) if age is not None else None
+            r["alive"] = r.get("status") == "running" and r["beat_s"] is not None and r["beat_s"] < ctx.settings.agents.stale_after_s
+            agents.append(r)
+        levels = {r["evidence_level"] or "-": r["n"] for r in await db.fetchall("SELECT evidence_level, COUNT(*) n FROM contacts GROUP BY evidence_level")}
         return {
+            "agents": agents, "levels": levels, "port25": await db.get_meta("smtp:port25") or "unknown",
+            "port25_checked": await db.get_meta("smtp:port25_checked_at"), "supervisor": await db.get_meta("supervisor:heartbeat"),
+            "ddg_paused": await db.get_meta("search:ddg:paused_until"),
             "counts": counts, "hourly": hourly, "companies": comp, "contacts": cont, "errors": await queue.recent_errors(12),
             "heartbeat": await db.get_meta("run:heartbeat"), "paused_all": (await db.get_meta("control:paused_all", "0")) == "1",
             "paused_stages": paused_stages, "stats": loads(await db.get_meta("run:stats", "{}"), {}), "boards": boards,
@@ -115,7 +131,7 @@ def create_app(ctx, orch: Orchestrator | None) -> FastAPI:
     # -- review --------------------------------------------------------------------------------
     @app.get("/review", response_class=HTMLResponse)
     async def review(request: Request, state: str = "ready", q: str = "", page: int = 1):
-        states = {"ready": ("ready", "exported"), "parked": ("parked",), "invalid": ("invalid",), "suppressed": ("suppressed",), "candidate": ("candidate",)}
+        states = {"ready": ("ready", "exported"), "parked": ("parked",), "invalid": ("invalid",), "suppressed": ("suppressed",), "candidate": ("candidate",)}  # noqa: E501
         sel = states.get(state, ("ready", "exported"))
         where = f"c.state IN ({','.join('?' * len(sel))})"
         params: list = list(sel)
@@ -186,11 +202,25 @@ def _profile_from_form(form) -> Profile:
     )
 
 
+SERVERS: list = []
+
+
+def stop_servers() -> None:
+    for srv in SERVERS:
+        srv.should_exit = True
+
+
 async def serve(ctx, orch: Orchestrator | None, *, host: str | None = None, port: int | None = None) -> None:
     import uvicorn
 
     app = create_app(ctx, orch)
     cfg = uvicorn.Config(app, host=host or ctx.settings.ui.host, port=port or ctx.settings.ui.port, log_level="warning", loop="asyncio")
     server = uvicorn.Server(cfg)
+    SERVERS.append(server)
     log.info("UI at http://%s:%s", cfg.host, cfg.port)
-    await server.serve()
+    try:
+        await server.serve()
+    except asyncio.CancelledError:
+        # stopping with the pipeline: ask uvicorn to exit instead of tearing it down mid-request
+        server.should_exit = True
+        await asyncio.sleep(0.3)

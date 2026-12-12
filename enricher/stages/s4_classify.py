@@ -82,6 +82,7 @@ async def run(ctx: Context, job: Job) -> None:
                                            version=prompts.VERSIONS["classify"], stage="classify", entity_id=c["id"],
                                            model=ctx.settings.llm.escalation_model, max_output_tokens=900)
     extra = company_extra(c)
+    wanted = bool(extra.get("wanted"))
     india_only = bool(extra.get("india_only_source"))
     is_indian = cls.is_indian and cls.confidence >= 0.5
     if not is_indian and india_only and not (cls.is_indian is False and cls.confidence >= 0.7):
@@ -101,6 +102,16 @@ async def run(ctx: Context, job: Job) -> None:
     extra["classify_model"] = meta.model
     extra.pop("page_text", None)  # no longer needed; keeps the row small
     await set_extra(ctx, c["id"], extra)
+    if wanted and not is_indian:
+        is_indian = True
+        fields["is_indian"] = 1
+        cls.india_evidence.append("in my contacts sheet (wanted)")
+        fields["india_evidence"] = dumps(cls.india_evidence[:8])
+    if wanted:
+        await update_company(ctx, c["id"], status="classified", **fields)
+        ctx.bump("classify.wanted")
+        await ctx.queue.enqueue("people", "company", c["id"], priority=max(8, int(score * 10)))
+        return
     if not is_indian:
         await update_company(ctx, c["id"], **fields)
         await reject_company(ctx, c["id"], "not_indian")

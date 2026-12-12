@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-SOURCE_IDS = {"seed_csv": 1, "internshala": 2, "naukri": 3, "funding_news": 4, "yc": 5, "hn_hiring": 6}
+SOURCE_IDS = {"seed_csv": 1, "internshala": 2, "naukri": 3, "funding_news": 4, "yc": 5, "hn_hiring": 6, "contacts_sheet": 7}
 INDIA_ONLY_SOURCES = {"funding_news", "internshala", "naukri"}
 
 

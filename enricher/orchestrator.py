@@ -27,13 +27,18 @@ LLM_STAGES = {"classify", "people", "openings", "discover"}
 
 
 class Orchestrator:
-    def __init__(self, ctx: Context, *, max_jobs: int | None = None, stages: list[str] | None = None):
+    def __init__(self, ctx: Context, *, max_jobs: int | None = None, stages: list[str] | None = None,
+                 periodic: bool = True, source_id: int | None = None):
         self.ctx = ctx
+        self.with_periodic = periodic
+        self.source_id = source_id          # a source agent only claims discover jobs for its own source
+        self.errors = 0
+        self.last_error = ""
         self.handlers = handlers()
         self.stop = asyncio.Event()
         self.max_jobs = max_jobs
         self.done_jobs = 0
-        self.stages = stages or list(STAGES)
+        self.stages = list(STAGES) if stages is None else list(stages)   # [] = no workers (housekeeping)
         self.worker_prefix = f"w{os.getpid()}-"
         self._paused: dict[str, bool] = {}
         self._paused_all = False
@@ -69,7 +74,7 @@ class Orchestrator:
             if self.is_paused(stage) or (self.max_jobs and self.done_jobs >= self.max_jobs):
                 await asyncio.sleep(1.0)
                 continue
-            job = await self.ctx.queue.claim(stage, wid)
+            job = await self.ctx.queue.claim(stage, wid, self.source_id if stage == "discover" else None)
             if job is None:
                 await asyncio.sleep(min(idle, 10.0))
                 idle = min(idle * 1.5, 10.0)
@@ -90,15 +95,19 @@ class Orchestrator:
             await self.ctx.queue.release(job, run_after=utcnow() + timedelta(hours=1))
             return
         except LLMTransient as exc:
+            self._err(exc)
             await self.ctx.queue.fail(job, f"transient: {exc}")
             return
         except LLMError as exc:
+            self._err(exc)
             await self.ctx.queue.fail(job, f"llm: {exc}", dead=True)
             return
         except FetchBlocked as exc:
+            self._err(exc)
             await self.ctx.queue.fail(job, f"blocked: {exc}", retry_in=timedelta(hours=6))
             return
         except Exception as exc:
+            self._err(exc)
             log.warning("%s job %s failed: %s", stage, job.id, exc, exc_info=log.isEnabledFor(logging.DEBUG))
             await self.ctx.queue.fail(job, f"{type(exc).__name__}: {exc}\n{traceback.format_exc()[-600:]}")
             return
@@ -108,11 +117,16 @@ class Orchestrator:
             await self.ctx.queue.complete(job)
         self.done_jobs += 1
 
+    def _err(self, exc: Exception) -> None:
+        self.errors += 1
+        self.last_error = f"{type(exc).__name__}: {exc}"[:300]
+
     # -- periodic tasks ------------------------------------------------------------------------
     async def schedule_discovery(self) -> None:
         """Arm discover jobs whose interval has passed, and re-crawl openings older than N days."""
         s = self.ctx.settings
         intervals = {
+            "contacts_sheet": 7 * 24,
             "seed_csv": s.recrawl.seed_days * 24, "funding_news": s.recrawl.funding_news_days * 24, "yc": s.recrawl.yc_days * 24,
             "hn_hiring": s.recrawl.hn_days * 24, "internshala": s.jobboards.run_every_hours, "naukri": s.jobboards.run_every_hours,
         }
@@ -126,8 +140,14 @@ class Orchestrator:
 
                 age_h = (days_ago(last) or 0) * 24
                 due = age_h >= intervals[name]
+            if name == "contacts_sheet" and not due:
+                from .sources.contacts_sheet import sheet_path
+
+                p = sheet_path(s)
+                seen = await self.ctx.db.get_meta("source:contacts_sheet:mtime")
+                due = p.exists() and (seen is None or float(seen) != p.stat().st_mtime)
             if due:
-                await self.ctx.queue.enqueue("discover", "source", sid, force=True, priority=-1)
+                await self.ctx.queue.enqueue("discover", "source", sid, force=True, priority=5 if name == "contacts_sheet" else -1)
         cutoff = (utcnow() - timedelta(days=s.recrawl.openings_days)).isoformat(timespec="seconds")
         rows = await self.ctx.db.fetchall(
             "SELECT id FROM companies WHERE status IN ('resolved','classified') AND domain IS NOT NULL AND openings_checked_at<? LIMIT 200", (cutoff,))
@@ -150,6 +170,7 @@ class Orchestrator:
                     last_csv = now
                 if now - last_fb >= s.export.feedback_every_min * 60:
                     await run_feedback(self.ctx)
+                    await refresh_evidence(self.ctx)
                     last_fb = now
                 await self.ctx.db.set_meta("run:heartbeat", now_iso())
                 await self.ctx.db.set_meta("run:stats", dumps(self.ctx.stats))
@@ -160,18 +181,21 @@ class Orchestrator:
     # -- lifecycle -----------------------------------------------------------------------------
     async def run(self) -> None:
         ctx = self.ctx
-        await ctx.queue.recover_stale()
+        if self.with_periodic:
+            await ctx.queue.recover_stale()
         await self.refresh_control()
-        await self.schedule_discovery()
+        if self.with_periodic:
+            await self.schedule_discovery()
         tasks: list[asyncio.Task] = []
         for stage in self.stages:
             n = ctx.settings.concurrency.for_stage(stage)
             for i in range(n):
                 tasks.append(asyncio.create_task(self.worker(stage, i), name=f"{stage}-{i}"))
-        tasks.append(asyncio.create_task(self.periodic(), name="periodic"))
+        if self.with_periodic:
+            tasks.append(asyncio.create_task(self.periodic(), name="periodic"))
         await ctx.db.set_meta("run:started_at", now_iso())
         await ctx.db.set_meta("run:pid", str(os.getpid()))
-        log.info("enricher running: %d workers across %d stages (pid %d)", len(tasks) - 1, len(self.stages), os.getpid())
+        log.info("enricher running: %d tasks across %d stages (pid %d)", len(tasks), len(self.stages), os.getpid())
         try:
             if self.max_jobs:
                 while not self.stop.is_set() and self.done_jobs < self.max_jobs:
@@ -188,10 +212,11 @@ class Orchestrator:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             released = await ctx.queue.release_all_running(self.worker_prefix)
-            try:
-                await write_all(ctx.settings, ctx.db)
-            except Exception as exc:
-                log.warning("final csv write failed: %s", exc)
+            if self.with_periodic:
+                try:
+                    await write_all(ctx.settings, ctx.db)
+                except Exception as exc:
+                    log.warning("final csv write failed: %s", exc)
             await ctx.db.set_meta("run:stopped_at", now_iso())
             log.info("stopped; released %d running job(s); stats %s", released, ctx.stats)
 
@@ -207,3 +232,28 @@ class Orchestrator:
                 loop.add_signal_handler(sig, _stop)
             except (NotImplementedError, RuntimeError):
                 signal.signal(sig, lambda *_: _stop())
+
+
+async def refresh_evidence(ctx: Context) -> int:
+    """Pull delivered/bounced addresses from the tracker; re-run the pattern stage for every company whose
+    domain gained evidence (canary delivered, a bounce...). When port 25 just opened, re-check parked and
+    pattern-proven contacts so they can be upgraded to SMTP-verified (or caught as invalid)."""
+    from .verify.proof import refresh_delivered
+
+    changed = await refresh_delivered(ctx)
+    n = 0
+    for dom in changed:
+        for r in await ctx.db.fetchall("SELECT id FROM companies WHERE domain=? AND status!='rejected'", (dom,)):
+            await ctx.queue.enqueue("patterns", "company", r["id"], force=True, priority=6)
+            n += 1
+    opened = await ctx.db.get_meta("smtp:port25_changed_at")
+    handled = await ctx.db.get_meta("smtp:port25_handled_at")
+    if opened and opened != handled and (await ctx.db.get_meta("smtp:port25")) == "open":
+        rows = await ctx.db.fetchall("SELECT id FROM contacts WHERE state IN ('parked','ready') AND COALESCE(evidence_level,'') IN ('L3','L5','L6')")
+        for r in rows:
+            await ctx.queue.enqueue("verify", "contact", r["id"], force=True, priority=4)
+        await ctx.db.set_meta("smtp:port25_handled_at", opened)
+        log.info("port 25 opened: %d contacts queued for SMTP verification", len(rows))
+    if changed:
+        log.info("evidence refresh: %d domain(s) changed, %d company pattern job(s) queued", len(changed), n)
+    return n

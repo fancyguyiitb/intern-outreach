@@ -66,7 +66,7 @@ class Renderer:
         if min_interval:
             self.fetcher.limiter.set_interval(key, min_interval)
         await self._ensure()
-        async with self.sem, self.fetcher.limiter.slot(key):
+        async with self.sem, self.fetcher.polite(key):
             self.fetcher.requests += 1
             context = await self._browser.new_context(
                 user_agent=self.fetcher.user_agent, locale="en-IN", viewport={"width": 1280, "height": 900},
