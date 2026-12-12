@@ -110,6 +110,17 @@ Dated 2026-12-11 unless noted.
     organisation rejects the title (", Chief People Officer, Crunchbase") unless it is a role or an internal unit
     ("Chief People & Places Officer", "QuickBooks Team"). `enricher revalidate` re-applies the rules to people already
     found (first run: 14 of 104 removed, mostly investors, customers on testimonial pages and aggregator sources).
+39. **One app** (2026-12-12). The tracker's server + Next.js UI is the single app (`start.bat`, port 8765); the finder
+    has three pages in it and is controlled through `/api/enricher/*` (`tracker/enricher_bridge.py`). The tracker never
+    imports the finder's async code: it reads `data/enricher/enricher.db`, writes only control rows (pause, shutdown,
+    queued jobs, suppress / re-check), edits profile + settings.local.yaml, and starts `python -m enricher run` detached
+    (keeps running when the app closes). One shared `.venv` for every tool. The finder's own FastAPI UI (`enricher ui`)
+    still exists but is no longer the documented way in.
+40. **The verified sheet is one of the tracker's sheets** (`Enriched_Contacts`, added when the file exists). The tracker
+    imports it like the others; the finder therefore skips sender-dedupe for its own exported rows (otherwise it would
+    see them "already in the sender" and withdraw them). `wait_canary` / `withdrawn` rows are never sent (not `null`).
+41. **A second copy of the server never sends**: `TRACKER_NO_BACKGROUND=1` turns off Gmail auto-sync and the batch
+    scheduler (used for testing next to a running app).
 33. **HTTP/1.1 only.** httpx's HTTP/2 client raised `ProtocolError: SEND_SETTINGS in state CLOSED` under concurrent use.
 
 ## Preflight 2026-12-11T10:22:50+00:00

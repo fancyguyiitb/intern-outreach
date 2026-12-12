@@ -32,12 +32,17 @@ DB_PATH = _path(os.getenv("TRACKER_DB", "data/outreach.db"))
 STATIC = Path(__file__).resolve().parent / "web" / "out"
 
 # Sheets the tracker shows. label=path pairs, comma separated.
-_sheets = os.getenv("TRACKER_SHEETS", "Company_DB=sheets/Company_DB.csv,Startup_Contacts=sheets/Startup_Contacts.csv")
+_sheets = os.getenv("TRACKER_SHEETS", "Company_DB=sheets/Company_DB.csv,Startup_Contacts=sheets/Startup_Contacts.csv,"
+                                       "Enriched_Contacts=sheets/Enriched_Contacts.csv")
 SHEETS: dict[str, Path] = {}
 for part in _sheets.split(","):
     if "=" in part:
         label, path = part.split("=", 1)
-        SHEETS[label.strip()] = _path(path.strip())
+        p = _path(path.strip())
+        # the contact finder's verified sheet appears once the finder has written it
+        if label.strip() == "Enriched_Contacts" and not p.exists():
+            continue
+        SHEETS[label.strip()] = p
 
 GMAIL_ADDRESS = (os.getenv("GMAIL_ADDRESS") or "").strip()
 GMAIL_APP_PASSWORD = (os.getenv("GMAIL_APP_PASSWORD") or "").strip()

@@ -254,3 +254,6 @@ td.summary { max-width: 380px; font-size: 13px; color: var(--text-2); }
 .log-warn { color: var(--warn); }
 .log-ok { color: var(--good); }
 .log-head { font-weight: 700; margin-top: 6px; }
+
+/* sidebar sections (outreach / contact finder) */
+.nav-section { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); padding: 14px 10px 4px; }

@@ -203,3 +203,34 @@ async def test_export_stage_dedupes_against_sender(settings, db, tmp_path, monke
     assert (await db.fetchone("SELECT state, export_blocked FROM contacts WHERE id=?", (dup,)))["state"] == "suppressed"
     r = await db.fetchone("SELECT state, priority FROM contacts WHERE id=?", (fresh,))
     assert r["state"] == "ready" and 0 < r["priority"] <= 1
+
+
+async def test_exported_contacts_are_not_deduped_against_the_tracker_that_imported_them(settings, db, tmp_path):
+    """The tracker imports sheets/Enriched_Contacts.csv; the finder must not then call its own rows duplicates."""
+    import sqlite3
+
+    from enricher.queue import Job, Queue
+    from enricher.stages import s8_score_export
+
+    tdb = tmp_path / "outreach.db"
+    con = sqlite3.connect(tdb)
+    con.executescript("CREATE TABLE contacts(email TEXT PRIMARY KEY, name TEXT, company TEXT, status TEXT, first_sent_at TEXT);"
+                      "INSERT INTO contacts VALUES('mine@acme.in','Mine Person','Acme Labs','null',NULL);")
+    con.commit()
+    con.close()
+    settings.export.tracker_db = str(tdb)
+    SenderAdapter._cache = None
+    cid, pid, ct = await _seed(db, email="mine@acme.in")
+    await db.execute("UPDATE contacts SET state='exported', evidence_level='L3' WHERE id=?", (ct,))
+
+    class Ctx:
+        pass
+
+    ctx = Ctx()
+    ctx.settings, ctx.db, ctx.queue = settings, db, Queue(db, settings.queue)
+    from enricher.config import load_profile
+
+    ctx.profile = load_profile(settings)
+    ctx.bump = lambda k, n=1: None
+    await s8_score_export.run(ctx, Job(1, "export", "contact", ct, 0, 0))
+    assert (await db.fetchone("SELECT state FROM contacts WHERE id=?", (ct,)))["state"] == "exported"

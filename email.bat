@@ -7,4 +7,6 @@ rem   email.bat preview 0        render both emails for row 0 in the browser
 cd /d "%~dp0"
 set PY=python
 if exist "%~dp0..\.venv\Scripts\python.exe" set PY="%~dp0..\.venv\Scripts\python.exe"
+rem the shared venv of this repo (start.bat setup) wins over the older ..\.venv
+if exist "%~dp0.venv\Scripts\python.exe" set PY="%~dp0.venv\Scripts\python.exe"
 %PY% emailer\email_sender.py %*

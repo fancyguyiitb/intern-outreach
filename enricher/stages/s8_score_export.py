@@ -47,6 +47,11 @@ async def run(ctx: Context, job: Job) -> None:
         await ctx.db.execute("UPDATE contacts SET state='suppressed', export_blocked='suppression', updated_at=? WHERE id=?", (ts, ct["id"]))
         return
     existing = adapter.existing_contacts()
+    if ct["state"] == "exported":
+        # already in my verified sheet, which the tracker imports: its presence in the sender is ours, not a duplicate
+        prio = await compute_priority(ctx, ct, company, person)
+        await ctx.db.execute("UPDATE contacts SET priority=?, updated_at=? WHERE id=?", (prio, ts, ct["id"]))
+        return
     if ct["email"] in existing.emails:
         await ctx.db.execute("UPDATE contacts SET state='suppressed', export_blocked='already in sender', updated_at=? WHERE id=?", (ts, ct["id"]))
         ctx.bump("export.dup_sender")

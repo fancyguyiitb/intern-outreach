@@ -1,5 +1,26 @@
 # intern-outreach
 
+## Start here
+
+```powershell
+copy .env.example .env      # once: Gmail address + app password, OpenAI key
+.\start.bat                 # first run sets up .venv + the UI, then opens http://127.0.0.1:8765
+```
+
+One app, controlled from the browser:
+
+| Sidebar | What it does |
+|---|---|
+| **Outreach** → Dashboard, Needs reply, All replies, Contacts | Gmail replies, AI triage, every contact's status |
+| **Outreach** → Send emails, Scheduled | campaigns and scheduled batches from any sheet, incl. **Enriched_Contacts** |
+| **Contact finder** → Find contacts | start / stop / pause the finder, its 15 agents, queues, sources, budget, one-click actions |
+| **Contact finder** → Found contacts | verified contacts with their proof (L1–L4), parked ones, suppress / re-check |
+| **Contact finder** → Finder settings | roles, keywords, who to contact, budgets, search limits, workers per stage |
+
+Closing the `start.bat` window stops the app; the finder keeps running in the background until you press
+**Stop** on *Find contacts* (or tick "start automatically" in Finder settings). `start.bat dev` gives a
+hot-reloading UI for editing `tracker/web`; `start.bat setup` reinstalls everything.
+
 One repo for the whole internship outreach loop:
 
 1. **radar** finds recently funded small/mid US and EU startups, the people who work there, their
@@ -19,19 +40,23 @@ radar run  ->  data/radar.db  ->  radar export  ->  sheets/Startup_Contacts.csv 
 radar/                 crawler package (python -m radar ...)
 emailer/               email_sender.py + templates/
 applier/               form filler (python -m applier ...)
-tracker/               local web UI: Gmail replies, AI triage, sending, dashboard (python -m tracker)
-tracker/web/           its Next.js frontend
+tracker/               the app's server: Gmail replies, AI triage, sending, dashboard + the finder's controls
+tracker/web/           the app's Next.js UI (static build served by tracker)
+enricher/              contact finder: Indian companies -> right people -> proven emails (python -m enricher)
 sheets/                Company_DB.csv           your original contact list (emailer default)
                        Startup_Contacts.csv     contacts found by radar, same 4-column format
                        Intern_Applications.csv  internship postings and leads with links
 data/radar.db          crawl database
 data/outreach.db       tracker database (messages, replies, analysis, drafts)
+data/enricher/         finder database, connections.csv, profile, settings
+sheets/Enriched_Contacts.csv  verified contacts from the finder (emailer format)
 crawl.bat              continuous mode: keeps crawling until Ctrl+C
 run_daily.bat          one batch: radar run + export
 apply.bat              python -m applier apply (arguments pass through)
 email.bat              the emailer on its own (arguments pass through)
-tracker.bat            the tracker UI (builds it on first run)
-start.bat              tracker API + live UI in two windows, opens the browser
+start.bat              THE entry point: sets up, builds and opens the app (finder controlled in the UI)
+tracker.bat            the same server from the terminal (sync / import commands)
+enricher.bat           the finder from the terminal (run / stop / preflight / status ...)
 autopilot.bat          crawler window + applier in watch mode
 ```
 
@@ -39,10 +64,9 @@ autopilot.bat          crawler window + applier in watch mode
 
 ## Setup
 
-```powershell
-pip install -r requirements.txt
-copy .env.example .env      # fill in Gmail address + app password, resume link
-```
+`start.bat` does it the first time (or `start.bat setup`): one virtual environment `.venv` with
+`requirements.txt` + `enricher/requirements.txt`, Chromium for Playwright, and the UI's Node packages.
+Every `.bat` uses that `.venv`.
 
 ## Crawling
 
@@ -272,18 +296,15 @@ Learned answers, application history and the browser profile (cookies, board log
 No LinkedIn scraping. Public pages, public GitHub profiles, public job boards and filings only.
 EU contacts are personal data under GDPR. Keep outreach one-to-one and relevant, and remove anyone who asks.
 
-## Contact Enricher (new, branch `feat/contact-enricher`)
+## Contact finder (enricher)
 
 `enricher/` finds **Indian** companies hiring for my roles (Internshala/Naukri listings, Entrackr/Inc42 funding
 news, YC, HN), picks the right person to email (founder/CTO/eng head by company type), guesses and **proves** the
 email address (MX + SMTP RCPT probe, catch-all aware) and writes only proven contacts to its own CSVs. It never
 touches `sheets/` or `data/outreach.db` (read-only dedupe/feedback) and has its own venv, DB and port.
 
-```
-enricher.bat run --ui           one process per agent (sources, stages, housekeeping) + http://127.0.0.1:8775
-enricher.bat agents | status | budget | export | stop | verify a@b.c
-enricher.bat profile build      resume.pdf -> skills profile
-```
+Controlled from the app (sidebar **Contact finder**). From a terminal: `enricher.bat run | stop | agents |
+status | budget | export | revalidate | verify a@b.c | profile build`.
 Main input: `Company_contacts.csv` (read-only). Outputs: **`sheets/Enriched_Contacts.csv`** (verified contacts only,
 emailer format; `email.bat --csv sheets\Enriched_Contacts.csv`) and `data/enricher/connections.csv` (everything, with
 its proof level L1 published / L2 delivered / L3 format proven / L4 SMTP / L5-L6 parked). Plan: `PLAN.md`; docs: `docs/enricher/` (sources, decisions, flows, ops).

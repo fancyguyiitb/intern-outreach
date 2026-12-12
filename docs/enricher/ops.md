@@ -7,7 +7,14 @@ proof levels L1-L4 only) and `data/enricher/connections.csv` (every contact with
 Everything else lives in `data/enricher/` (git-ignored): `enricher.db`, `profile.yaml`, `skills_profile.json`,
 `settings.local.yaml`, `presets/`. Agent logs: `logs/agents/<agent>.log`.
 
-## First time
+## In the app (normal use)
+`start.bat` → sidebar **Contact finder**: *Find contacts* (Start / Stop / Pause, stages, agents, sources with "Run now",
+proof levels, budget, actions: write CSVs, re-check people, retry failed jobs, port-25 test, build skills profile),
+*Found contacts* (verified / waiting / parked / invalid, suppress, re-check), *Finder settings* (profile, budgets,
+search limits, workers per stage, autostart). The finder runs detached: closing the app does not stop it.
+Send its results from **Send emails** / **Scheduled** with the sheet **Enriched_Contacts**.
+
+## First time (terminal, optional)
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\pip install -r enricher\requirements.txt
@@ -34,7 +41,8 @@ Calibration file: `data\enricher\calibration.csv` with header `email,expected` a
 writes the CSVs every 15 min and pulls bounces/replies from the tracker DB every 30 min.
 
 ## Always-on (Windows Task Scheduler)
-Action: `cmd /c "C:\...\intern-outreach\enricher.bat run"` — trigger "At log on", "Restart on failure" every 5 min.
+Tick "Start the finder automatically" in Finder settings and schedule `start.bat` "At log on"; or schedule
+`cmd /c "C:\...\intern-outreach\enricher.bat run"` for the finder alone — "Restart on failure" every 5 min.
 Power plan: Sleep = Never when plugged in. Logs: `logs\enricher.log` (supervisor) and `logs\agents\*.log` (one per agent, rotated at 10 MB). Stop: close the window or
 Ctrl+C; unfinished jobs stay queued and resume next start (jobs stuck `running` > 15 min are recovered).
 

@@ -14,6 +14,7 @@ import email_sender as es
 from applier import llm
 
 from . import ai, config, db, delivery, events, gmail, mailer, scheduler, sheets, writer
+from . import enricher_bridge as finder
 
 PAGE = 100
 
@@ -413,6 +414,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(batch_detail(int(q["id"]), int(q.get("since") or 0)))
             if url.path == "/api/batch_email":
                 return self._json(batch_email(int(q["id"])))
+            if url.path == "/api/enricher/overview":
+                return self._json(finder.overview())
+            if url.path == "/api/enricher/contacts":
+                return self._json(finder.contacts(q.get("view", "verified"), q.get("q", ""), int(q.get("page") or 1)))
+            if url.path == "/api/enricher/profile":
+                return self._json(finder.profile_view())
+            if url.path == "/api/enricher/settings":
+                return self._json(finder.settings_view())
             if url.path == "/api/preview":
                 subject, body = mailer.preview(q.get("mode", "send"), q.get("email"), q.get("sheet"), q.get("style", "original"))
                 return self._json({"subject": subject, "html": body})
@@ -487,6 +496,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": str(exc)}, 500)
 
     def _post(self, path: str, b: dict):
+        if path.startswith("/api/enricher/"):
+            return self._finder_post(path.rsplit("/", 1)[-1], b)
         if path == "/api/sync":
             return start_job("sync", full_sync).as_dict()
         if path == "/api/import":
@@ -594,9 +605,42 @@ class Handler(BaseHTTPRequestHandler):
         raise KeyError(path)
 
 
+def _finder_post(self, action: str, b: dict):
+    """The contact finder's controls (see tracker/enricher_bridge.py)."""
+    if action == "start":
+        return finder.start_pipeline()
+    if action == "stop":
+        return finder.stop_pipeline()
+    if action == "restart":
+        finder.stop_pipeline()
+        return {"ok": True, "note": "stopping; start again when the status shows Stopped"}
+    if action == "pause":
+        return finder.set_paused(b.get("stage", "all"), bool(b.get("paused", True)))
+    if action == "discover":
+        return finder.discover_now(b["source"])
+    if action == "contact":
+        return finder.contact_action(int(b["id"]), b["action"])
+    if action == "profile":
+        return finder.save_profile(b)
+    if action == "settings":
+        return finder.save_settings(b)
+    if action == "action":
+        name = b["name"]
+        return start_job(f"finder:{name}", lambda j: finder.run_action(name, j.log, lambda: j.stop)).as_dict()
+    raise KeyError(action)
+
+
+Handler._finder_post = _finder_post
+
+
 def serve(port: int) -> ThreadingHTTPServer:
     ThreadingHTTPServer.daemon_threads = True  # open live-update streams must not block Ctrl+C
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    if config._int("TRACKER_NO_BACKGROUND", 0):
+        # a second copy of the server (testing / a spare window) must never sync or send on its own
+        print("background sync and scheduled sending are OFF (TRACKER_NO_BACKGROUND=1)", flush=True)
+        return httpd
     threading.Thread(target=auto_sync_loop, daemon=True).start()
     scheduler.start()  # writes drafts and sends scheduled batches in the background
+    finder.autostart_if_enabled()
     return httpd
